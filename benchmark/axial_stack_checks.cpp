@@ -128,6 +128,56 @@ void CheckGravityUnload( float newGravity )
 	b3DestroyWorld( world );
 }
 
+// With no active axial bound, free integration must still obey the ordinary
+// force and damping recurrence on every substep. Use disjoint columns to
+// exercise multiple worker-owned scratch ranges as well.
+void CheckDampedFreeMotion()
+{
+	b3WorldId world = CreateWorld( 0.0f, 4 );
+	constexpr int bodyCount = 8;
+	constexpr int subSteps = 4;
+	constexpr float dt = 1.0f / 60;
+	constexpr float h = dt / subSteps;
+	b3BodyId ids[bodyCount];
+	float velocities[bodyCount], forces[bodyCount], damping[bodyCount];
+	double positions[bodyCount];
+	for ( int i = 0; i < bodyCount; ++i )
+	{
+		velocities[i] = 0.5f + 0.1f * i;
+		damping[i] = 0.25f + 0.2f * i;
+		positions[i] = 10.0;
+		ids[i] = CreateBox( world, { float( 2 * i ), 10.0f, 0 }, 0.5f, 100.0f * ( i + 1 ), velocities[i] );
+		b3Body_SetLinearDamping( ids[i], damping[i] );
+		forces[i] = b3Body_GetMass( ids[i] ) * ( 0.3f + 0.1f * i );
+	}
+	for ( int frame = 0; frame < 90; ++frame )
+	{
+		for ( int i = 0; i < bodyCount; ++i )
+		{
+			b3Body_ApplyForceToCenter( ids[i], { 0, forces[i], 0 }, true );
+			float invMass = 1.0f / b3Body_GetMass( ids[i] );
+			float delta = 0;
+			for ( int sub = 0; sub < subSteps; ++sub )
+			{
+				velocities[i] = h * invMass * forces[i] + velocities[i] / ( 1 + h * damping[i] );
+				delta += h * velocities[i];
+			}
+			positions[i] += delta;
+		}
+		b3World_Step( world, dt, subSteps );
+		for ( int i = 0; i < bodyCount; ++i )
+		{
+			b3Vec3 v = b3Body_GetLinearVelocity( ids[i] );
+			b3Pos p = b3Body_GetPosition( ids[i] );
+			Require( std::abs( v.y - velocities[i] ) < 1e-5f && std::abs( p.y - positions[i] ) < 1e-5,
+				"moving axial column must preserve force and damping integration" );
+			Require( v.x == 0 && v.z == 0 && b3Length( b3Body_GetAngularVelocity( ids[i] ) ) == 0,
+				"free axial integration must not generate lateral or angular velocity" );
+		}
+	}
+	b3DestroyWorld( world );
+}
+
 void CheckInelasticMomentum()
 {
 	b3WorldId world = CreateWorld( 0.0f, 1 );
@@ -155,6 +205,7 @@ int main()
 	CheckMixedStack( 1 );
 	CheckMixedStack( 4 );
 	CheckInelasticMomentum();
+	CheckDampedFreeMotion();
 	CheckGravityUnload( 0.0f );
 	CheckGravityUnload( 10.0f );
 	std::puts( "All experimental axial-stack checks passed." );

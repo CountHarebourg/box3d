@@ -269,3 +269,56 @@ The runner now adds separate `--timing --profile` diagnostic invocations
 for 3200-body touching and impact cases. Their JSON contains the mean
 profile phases (microseconds) for each half of the run. These diagnostics
 do not change the strict timing cases or thresholds.
+
+### Windows validation of parallel refresh (commit c11b634)
+
+The second Windows run used Release MSVC on the same AMD machine. All
+three executable test checks passed, and all 18 original timing metrics
+passed their unchanged thresholds. The nine remaining original failures
+were accuracy checks in lateral-perturbation scenes: no physics metrics
+changed relative to the preceding experimental build.
+
+| Bodies / workers | Scene | Median ratio | Mean ratio | p95 ratio |
+| --- | --- | ---: | ---: | ---: |
+| 800 / 1 | Staggered | .404 | .442 | .564 |
+| 800 / 1 | Touching | .452 | .452 | .431 |
+| 800 / 1 | Compact | .449 | .446 | .375 |
+| 3200 / 4 | Staggered | .682 | .785 | .910 |
+| 3200 / 4 | Touching | .802 | .809 | .783 |
+| 3200 / 4 | Compact | .792 | .775 | .693 |
+| 800 / 1 | Non-axial fallback | 1.001 | .995 | .985 |
+| 3200 / 4 | Non-axial fallback | 1.013 | 1.075 | 1.425 |
+| 800 / 1 | Impact (360 frames) | .567 | .593 | .590 |
+| 3200 / 4 | Impact (360 frames) | 1.008 | .975 | 1.007 |
+
+The main four-worker regression was removed, but the additional strict
+gate still fails six checks. Fallback tail timing is particularly variable:
+in the earlier Windows run the 3200-body fallback p95 ratio was .860,
+whereas this run measured 1.425. This does not establish that the
+difference is purely scheduling noise. The runner now profiles the
+non-axial fallback as well as touching and impact, separately from timed
+gate samples.
+
+In the large touching profile, axial solver setup cost about 108–116 us
+per frame and constraints cost about 31–39 us. During the first half of
+the impact profile, constraints cost about 149 us and setup about 81 us.
+Moving-column projection remains a potential optimization target.
+
+### Rejected packed-motion experiment
+
+A trial gathered vertical velocities, position deltas and coefficients in
+contiguous chain order, instead of repeatedly indexing world arrays.
+A second trial cached equal manifold weights and a third fused projection
+passes. Although the simpler packed-motion version reproduced all 18
+accuracy measurements, passed the unit and validation/UBSan checks, and
+passed all 30 native-relative timing checks locally, it did not reliably
+improve over the accepted parallel-refresh experiment.
+
+The initial five paired repeats gave 3200-body impact median/mean/p95
+ratios of .959/.941/.856 versus parallel refresh, but compact-settled
+ratios of 1.058/1.025/1.016. An independent five-repeat rerun gave impact
+1.008/1.050/1.052 and compact 1.032/1.044/1.071. Because the apparent gain
+was not reproducible and compact performance was consistently worse,
+the solver change was rejected. Only the new analytic free-motion
+force/damping check and the fallback diagnostic are retained. No timing
+or accuracy gates have been relaxed.

@@ -217,7 +217,7 @@ class Run:
 
         # Separate diagnostics: inspect setup/solve phase costs without changing
         # the strict timing samples or their acceptance thresholds.
-        for scene, steps in ((1, 1200), (0, 360)):
+        for scene, steps in ((1, 1200), (0, 360), (5, 1200)):
             for mode, exe in (("native", native), ("axial", axial)):
                 key = f"profile_scene{scene}_{mode}"
                 try:
