@@ -53,3 +53,11 @@ if (BOX3D_COMPILE_WARNING_AS_ERROR)
 endif()
 
 target_link_libraries(ghost_scan PRIVATE box3d shared)
+
+# Headless tall-stack stability and timing regression benchmark.
+add_executable(stack_stability stack_stability.cpp)
+set_target_properties(stack_stability PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+if (BOX3D_COMPILE_WARNING_AS_ERROR)
+	set_target_properties(stack_stability PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+endif()
+target_link_libraries(stack_stability PRIVATE box3d)
