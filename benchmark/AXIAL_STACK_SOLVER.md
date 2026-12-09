@@ -661,3 +661,89 @@ executable .text sections are byte-identical to before the change.
 All raw accuracy and timing samples are in
 `axial_packed_motion_results.json`. Status: research candidate,
 not accepted for production until platform holdouts pass.
+
+## Windows follow-up: native fallback synchronization
+
+The Windows result `BOX3D_AXIAL_20261210-021202-804754_SEND_ME.zip`
+(revision `c451e60c59683ec1875552d413b4249b2e368140`) passed all 38
+accuracy cases, all 30 main timing metrics, the full engine tests,
+both focused suites, and both initial-impact timing holdouts.
+The 3200-body impact median/mean/p95 ratios were 0.752/0.789/0.778,
+resolving the previous initial-impact regression on that machine.
+
+Only fallback timing failed: 800-body median/mean 1.009/1.00012,
+and 3200-body median/mean/p95 1.00049/1.035/1.059. Native fallback
+accuracy remained identical. Rather than alter the axial or support
+models again, reduce the general solver's synchronization overhead:
+
+- A single solver worker executes each stage's blocks directly in
+  their original order; there is no other solver worker to claim
+  work or wait for.
+- In parallel stages, the monotonically increasing block claim
+  index is read first; already claimed blocks do not require a
+  locked compare-exchange. A successful CAS is still the only way
+  to claim a block. A stale low read merely triggers the existing
+  CAS, while a current or greater value means the block was
+  necessarily claimed already.
+- A worker that completes zero blocks does not perform an atomic
+  add of zero to the completion counter. Positive completions and
+  all stage barriers are unchanged.
+
+These are general scheduling optimizations under the experimental
+support-chain build flag. They do not change graph coloring,
+contacts, integration, iterations, task block sizes, or dependency
+order. A separate single-worker block-coalescing trial was discarded
+because it did not demonstrate a reliable additional improvement.
+The retained trial's six balanced native/previous/candidate
+permutations gave initial median ratios of 0.992 (800) and 0.867
+(3200) versus native. All thresholds and default flags are unchanged.
+
+### Local validation (GCC 14.2, Linux x86-64)
+
+All 38 accuracy cases and 30 main timing metrics passed. The
+reported non-timing metrics exactly match the previous candidate
+in all 38 cases. The 800-body unsupported-scene output matches
+native exactly.
+
+| Workload | 800 bodies median ratio | 3200 bodies median ratio |
+| --- | ---: | ---: |
+| Falling | 0.349 | 0.616 |
+| Touching | 0.389 | 0.735 |
+| Compact | 0.381 | 0.712 |
+| Lateral | 0.406 | 0.619 |
+| Offset lateral | 0.439 | 0.637 |
+
+Fixed-affinity balanced comparisons (12 alternating fallback pairs,
+six balanced native/previous/candidate permutations for other scenes):
+
+| Workload | Candidate/native median / mean / p95 |
+| --- | --- |
+| 800-body unsupported | 0.996 / 0.994 / 0.990 |
+| 3200-body unsupported | 0.996 / 0.997 / 1.009 |
+| 800-body initial impact | 0.470 / 0.551 / 0.578 |
+| 3200-body initial impact | 0.683 / 0.717 / 0.681 |
+| 3200-body lateral | 0.643 / 0.633 / 0.622 |
+| 3200-body offset lateral | 0.685 / 0.683 / 0.655 |
+
+The fixed-affinity fallback still misses one strict p95 measurement
+by 0.90%; all other required measurements pass.
+
+Unrestricted scheduling (same balanced orders):
+
+| Workload | Median | Mean | p95 |
+| --- | ---: | ---: | ---: |
+| 800-body unsupported | 0.992 | 0.957 | 0.967 |
+| 3200-body unsupported | 0.962 | 0.963 | 1.018 |
+| 3200-body initial impact | 0.669 | 0.706 | 0.729 |
+
+The large unsupported median/mean are now below native on both
+local comparisons, but the unrestricted p95 is still 1.75% higher.
+The last Windows result had 5.9% higher p95. A fresh Windows run
+is required; keep the strict threshold and both local timing sets.
+Full Release engine tests (including multithreaded determinism),
+both focused suites, assertion/validation and UBSan focused checks,
+and short 3200-body debug runs of scenes 0/3/5/6 passed.
+Native-only Release executable solver .text is unchanged.
+
+3200-body unsupported accuracy matches native at 1, 2, 4 and 8
+workers (1200 frames each); legacy axial-only solver .text is also unchanged.

@@ -1146,7 +1146,16 @@ static void b3ExecuteStage( b3SolverStage* stage, b3StepContext* context, int pr
 	int blockIndex = startIndex;
 	for ( int i = 0; i < blockCount; ++i )
 	{
-		if ( b3AtomicCompareExchangeInt( &blocks[blockIndex].syncIndex, previousSyncIndex, syncIndex ) )
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        // Already claimed blocks cannot become unclaimed: syncIndex grows
+        // monotonically. A read avoids taking exclusive ownership of their
+        // cache line just to fail a locked compare-exchange. The CAS remains
+        // the sole authority for actually claiming work.
+        if ( b3AtomicLoadInt( &blocks[blockIndex].syncIndex ) < syncIndex &&
+             b3AtomicCompareExchangeInt( &blocks[blockIndex].syncIndex, previousSyncIndex, syncIndex ) )
+#else
+        if ( b3AtomicCompareExchangeInt( &blocks[blockIndex].syncIndex, previousSyncIndex, syncIndex ) )
+#endif
 		{
 			B3_ASSERT( completedCount < blockCount );
 
@@ -1163,7 +1172,11 @@ static void b3ExecuteStage( b3SolverStage* stage, b3StepContext* context, int pr
 		}
 	}
 
-	(void)b3AtomicFetchAddInt( &stage->completionCount, completedCount );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    // A worker that did no work has nothing to publish.
+    if ( completedCount != 0 )
+#endif
+        (void)b3AtomicFetchAddInt( &stage->completionCount, completedCount );
 }
 
 // Execute a stage on the orchestrator, whichever solver task claimed that role.
@@ -1176,6 +1189,18 @@ static void b3ExecuteMainStage( b3SolverStage* stage, b3StepContext* context, ui
 	}
 
 	int workerIndex = context->orchestratorIndex;
+
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    // A single solver worker owns every block by construction. There are
+    // no thieves to publish a stage to or synchronize with. Traverse the
+    // same block order directly for every iteration.
+    if ( context->workerCount == 1 )
+    {
+        for ( int i = 0; i < blockCount; ++i )
+            b3ExecuteBlock( stage, context, stage->blocks[i].block, workerIndex );
+        return;
+    }
+#endif
 
 	if ( blockCount == 1 )
 	{
