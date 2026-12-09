@@ -195,6 +195,12 @@ void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, c
 {
 	if ( ( contact->flags & b3_simRecycled ) == 0 )
 	{
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+		if ( contact->flags & b3_simAxialWarmStart )
+		{
+			contact->flags &= ~b3_simAxialWarmStart;
+		}
+#endif
 		return;
 	}
 
@@ -207,7 +213,11 @@ void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, c
 	const b3BodySim* bodySimB = encodedB >= 0 ? awakeSims + encodedB : staticSims - encodedB - 2;
 
 	b3UpdateRecycledManifolds( contact, bodySimA, bodySimB );
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+	contact->flags &= ~( b3_simRecycled | b3_simAxialWarmStart );
+#else
 	contact->flags &= ~b3_simRecycled;
+#endif
 }
 
 void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int childIndex )

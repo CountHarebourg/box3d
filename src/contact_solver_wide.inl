@@ -662,10 +662,20 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 
 				recycledLanes[lane] = 1;
 				anyRecycled = 1;
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+				contact->flags &= ~( b3_simRecycled | b3_simAxialWarmStart );
+#else
 				contact->flags &= ~b3_simRecycled;
+#endif
 			}
 			else
 			{
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+				if ( contact->flags & b3_simAxialWarmStart )
+				{
+					contact->flags &= ~b3_simAxialWarmStart;
+				}
+#endif
 				recycleLanes[lane] = ( b3RecycleLane ){ 0 };
 				recycledLanes[lane] = 0;
 			}

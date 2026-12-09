@@ -127,3 +127,78 @@ The next research problem is a general coupled normal/friction solve or a
 physically consistent handoff from the exact axial solution to Soft Step.
 Do not add alignment snapping or extra numerical damping simply to pass the
 perturbation benchmark.
+
+## Follow-up: unloading the axial support cache
+
+When the exact solver has computed static support impulses, removing or
+reversing gravity before a sideways impulse forces the next frame through
+Soft Step. Reusing the old load as warm-start momentum can cause a spurious
+upward impulse and rotation. The fix tags axial-generated warm starts and
+invalidates their cached normal impulses when gravity is removed or
+reversed. General solver preparation clears the tag. In the common recycled
+contact case this is folded into the existing flag update rather than
+introducing another store. The default-off compilation excludes all changes.
+
+Reproduce the test with either build:
+
+```sh
+./build-axial/benchmark/stack_stability --height 100 --scene 4
+./build-axial/benchmark/axial_stack_checks
+```
+
+100 touching unit boxes, 1200 frames, gravity removed at frame 120 alongside
+a horizontal velocity impulse of 0.05 m/s on the top box:
+
+| Metric | Native | Earlier axial | Axial + invalidation |
+| --- | ---: | ---: | ---: |
+| Peak upward velocity (m/s) | 6.276 | 0.186 | 0 |
+| Maximum tilt (degrees) | 64.719 | 19.401 | 0 |
+| Peak adjacent overlap (mm) | 81.884 | 5.343 | 0 |
+| Peak tipped bodies | 4 | 0 | 0 |
+| Final speed (m/s) | 6.276 | 0.115 | 0.050 |
+| Final drift (m) | 3.725 | 0.670 | 0.900 |
+
+The desired free translation in this test is 0.9 m, not zero: the top box
+has been deliberately given 0.05 m/s for the remaining 18 seconds without
+gravity. The dedicated check additionally verifies the per-body momentum
+and angular velocity each frame, for both removed and reversed gravity.
+
+This does not solve lateral perturbations while gravity still acts.
+A pressure-reference continuation trial reduced 100-box scene-3 final
+drift from 3.122 m to 0.016 m, but failed late upward velocity and
+unloading holdouts. It has not been adopted. The original broad acceptance
+gate remains failed; the solver remains experimental and disabled by default.
+
+### Follow-up performance / regression evidence
+
+The revised implementation passed the existing Box3D tests and focused
+checks in Release and validation + UndefinedBehaviorSanitizer builds.
+The preceding axial implementation fails the new unloading test. All
+non-timing measurements in all 15 original accuracy cases are identical
+before and after this change. The two additional initially offset workloads
+(scene 5) also produce identical non-timing measurements in all three builds.
+The default-off `.text` sections of contact, solver, physics_world, wide4
+and wide8 match the native library object sections byte-for-byte.
+
+Five alternating paired runs per case, pinned to one or four CPUs on the
+same Linux test environment. Ratios below are candidate/reference;
+lower is faster. Native is the original Box3D library, prior is the first
+experimental axial implementation.
+
+| Bodies / workers | Scene | Reference | Median ratio | Mean ratio | p95 ratio |
+| --- | --- | --- | ---: | ---: | ---: |
+| 800 / 1 | Staggered | Native | 0.426 | 0.495 | 0.534 |
+| 800 / 1 | Touching | Native | 0.470 | 0.502 | 0.527 |
+| 800 / 1 | Compact | Native | 0.462 | 0.471 | 0.436 |
+| 3200 / 4 | Staggered | Native | 0.726 | 0.763 | 0.741 |
+| 3200 / 4 | Touching | Native | 0.814 | 0.798 | 0.759 |
+| 3200 / 4 | Compact | Native | 0.777 | 0.775 | 0.724 |
+| 800 / 1 | Non-axial offset | Prior | 0.998 | 0.978 | 0.949 |
+| 3200 / 4 | Non-axial offset | Prior | 1.005 | 1.000 | 0.984 |
+
+All six original timing workloads retain a measurable speedup against
+native. The four-worker non-axial fallback median was 0.5% higher than
+the preceding experiment (near the observed timing variation); it is
+not a strict no-regression proof for the opt-in build. The default-off
+implementation is unchanged. Raw runs, including both references and
+the new unloading holdout, are in `axial_gravity_handoff_results.json`.

@@ -88,6 +88,46 @@ void CheckMixedStack( int workers )
 	b3DestroyWorld( world );
 }
 
+// An equilibrium impulse is a cached estimate of the support load, not
+// momentum that should survive the removal of gravity. A sideways impulse
+// deliberately prevents the next step from taking the exact axial path.
+void CheckGravityUnload( float newGravity )
+{
+	b3WorldId world = CreateWorld( -10.0f, 1 );
+	std::vector<b3BodyId> bodies;
+	for ( int i = 0; i < 100; ++i )
+	{
+		bodies.push_back( CreateBox( world, { 0, 0.5f + i, 0 }, 0.5f, 1000.0f ) );
+	}
+	for ( int frame = 0; frame < 120; ++frame )
+	{
+		b3World_Step( world, 1.0f / 60, 4 );
+	}
+	b3World_SetGravity( world, { 0, newGravity, 0 } );
+	b3BodyId top = bodies.back();
+	b3Body_ApplyLinearImpulseToCenter( top, { 0.05f * b3Body_GetMass( top ), 0, 0 }, true );
+
+	for ( int frame = 0; frame < 120; ++frame )
+	{
+		b3World_Step( world, 1.0f / 60, 4 );
+		float expectedVY = newGravity * ( frame + 1 ) / 60.0f;
+		for ( size_t i = 0; i < bodies.size(); ++i )
+		{
+			b3BodyId body = bodies[i];
+			b3Vec3 v = b3Body_GetLinearVelocity( body );
+			float expectedVX = i + 1 == bodies.size() ? 0.05f : 0.0f;
+			Require( std::abs( v.x - expectedVX ) < 1e-4f && std::abs( v.z ) < 1e-4f,
+				"unloaded stack must preserve horizontal momentum" );
+			Require( std::abs( v.y - expectedVY ) < 2e-4f, "obsolete support impulse after gravity change" );
+			Require( b3Length( b3Body_GetAngularVelocity( body ) ) < 1e-4f,
+				"unloaded stack must not generate torque" );
+		}
+	}
+	b3Pos p = b3Body_GetPosition( top );
+	Require( std::abs( p.x - 0.1f ) < 1e-4f, "unloaded top box must move freely" );
+	b3DestroyWorld( world );
+}
+
 void CheckInelasticMomentum()
 {
 	b3WorldId world = CreateWorld( 0.0f, 1 );
@@ -115,5 +155,7 @@ int main()
 	CheckMixedStack( 1 );
 	CheckMixedStack( 4 );
 	CheckInelasticMomentum();
+	CheckGravityUnload( 0.0f );
+	CheckGravityUnload( 10.0f );
 	std::puts( "All experimental axial-stack checks passed." );
 }

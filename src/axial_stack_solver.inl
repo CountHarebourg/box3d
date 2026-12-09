@@ -195,7 +195,9 @@ static void b3AxialSolveTask( int start, int end, int workerIndex, void* context
 			{
 				continue;
 			}
-			b3Manifold* m = w->nodes[i].contact->manifolds;
+			b3Contact* contact = w->nodes[i].contact;
+			contact->flags |= b3_simAxialWarmStart;
+			b3Manifold* m = contact->manifolds;
 			m->frictionImpulse = b3Vec3_zero;
 			m->twistImpulse = 0;
 			m->rollingImpulse = b3Vec3_zero;

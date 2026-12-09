@@ -3966,6 +3966,32 @@ void b3World_SetGravity( b3WorldId worldId, b3Vec3 gravity )
 
 	B3_REC( world, WorldSetGravity, worldId, gravity );
 
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+	// Removing or reversing gravity invalidates the exact axial support load.
+	// Do not warm start the general solver with that obsolete load if, for
+	// example, a lateral impulse is applied before the next step.
+	if ( b3LengthSquared( world->gravity ) > 0.0f && b3Dot( world->gravity, gravity ) <= 0.0f )
+	{
+		for ( int i = 0; i < world->contacts.count; ++i )
+		{
+			b3Contact* contact = world->contacts.data + i;
+			if ( contact->contactId == B3_NULL_INDEX || ( contact->flags & b3_simAxialWarmStart ) == 0 )
+			{
+				continue;
+			}
+			contact->flags &= ~b3_simAxialWarmStart;
+			for ( int j = 0; j < contact->manifoldCount; ++j )
+			{
+				b3Manifold* manifold = contact->manifolds + j;
+				for ( int k = 0; k < manifold->pointCount; ++k )
+				{
+					manifold->points[k].normalImpulse = 0.0f;
+				}
+			}
+		}
+	}
+#endif
+
 	world->gravity = gravity;
 }
 

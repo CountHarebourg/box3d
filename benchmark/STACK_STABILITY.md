@@ -39,6 +39,13 @@ directions. Defaults: 60 Hz, four solver substeps, 1200 frames, sleep disabled.
 Scene 0 drops a staggered stack (1 m gaps). Scene 1 begins at rest in contact.
 Scene 2 drops an initially touching stack from 2 m above the floor. Scene 3 is
 scene 1 with a small horizontal impulse to one top body after two seconds.
+Scene 4 also removes gravity immediately before that impulse, so a physically
+correct unloaded stack has no upward velocity and the top box moves freely
+at 0.05 m/s. Scene 5 starts with a 2 mm alternate-layer horizontal offset,
+then applies the same impulse as scene 3. It exercises the native fallback
+rather than the axial specialization. Scenes 4 and 5 are separate holdouts:
+in particular, scene 4 must not treat the deliberately imposed lateral
+translation as a failure.
 The optional `--sleep` flag enables sleeping for additional smoke tests.
 
 Accuracy mode samples after every world step. The reported values include

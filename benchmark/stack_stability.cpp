@@ -108,7 +108,7 @@ bool Parse( int argc, char** argv, Config& c )
 		else if ( std::strcmp( key, "--steps" ) == 0 ) { target = &c.steps; }
 		else if ( std::strcmp( key, "--hz" ) == 0 ) { target = &c.hz; hi = 1000; }
 		else if ( std::strcmp( key, "--sub" ) == 0 ) { target = &c.subSteps; hi = 64; }
-		else if ( std::strcmp( key, "--scene" ) == 0 ) { target = &c.scene; lo = 0; hi = 3; }
+		else if ( std::strcmp( key, "--scene" ) == 0 ) { target = &c.scene; lo = 0; hi = 5; }
 		if ( target == nullptr || ++i >= argc )
 		{
 			return false;
@@ -131,7 +131,7 @@ int main( int argc, char** argv )
 	if ( !Parse( argc, argv, c ) )
 	{
 		std::fprintf( stderr, "Usage: stack_stability [--height N] [--grid N] [--workers N] [--steps N] "
-			"[--hz N] [--sub N] [--scene 0..3] [--timing] [--sleep]\n" );
+			"[--hz N] [--sub N] [--scene 0..5] [--timing] [--sleep]\n" );
 		return 2;
 	}
 	b3WorldDef wd = b3DefaultWorldDef();
@@ -157,8 +157,13 @@ int main( int argc, char** argv )
 		{
 			for ( int k = 0; k < c.grid; ++k )
 			{
-				float y = c.scene == 1 || c.scene == 3 ? 0.5f + i : c.scene == 2 ? 2.5f + i : 2.5f + 2 * i;
+				float y = c.scene == 1 || c.scene >= 3 ? 0.5f + i : c.scene == 2 ? 2.5f + i : 2.5f + 2 * i;
 				bd.position = { -8.0f + 2.0f * j, y, -8.0f + 2.0f * k };
+				// A small alternating offset deliberately rejects the exact axial path.
+				if ( c.scene == 5 && i % 2 != 0 )
+				{
+					bd.position.x += 0.002f;
+				}
 				initial.push_back( bd.position );
 				b3BodyId id = b3CreateBody( world, &bd );
 				b3CreateHullShape( id, &sd, &cube.base );
@@ -178,8 +183,12 @@ int main( int argc, char** argv )
 
 	for ( int frame = 0; frame < c.steps; ++frame )
 	{
-		if ( c.scene == 3 && frame == 2 * c.hz )
+		if ( c.scene >= 3 && frame == 2 * c.hz )
 		{
+			if ( c.scene == 4 )
+			{
+				b3World_SetGravity( world, { 0, 0, 0 } );
+			}
 			b3BodyId top = ids[ids.size() - columns];
 			b3Body_ApplyLinearImpulseToCenter( top, { 0.05f * b3Body_GetMass( top ), 0, 0 }, true );
 		}
