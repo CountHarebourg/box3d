@@ -329,6 +329,9 @@ typedef struct b3StepContext
 
 	b3AtomicInt pendingCount;
 	b3AtomicInt treePending;
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+	struct b3AxialWorkspace* axialWorkspace;
+#endif
 } b3StepContext;
 
 bool b3BeginSolve( b3World* world, b3StepContext* stepContext );

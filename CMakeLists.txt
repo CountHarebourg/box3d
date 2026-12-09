@@ -87,6 +87,7 @@ if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 	endif()
 endif()
 
+option(BOX3D_EXPERIMENTAL_AXIAL_STACKS "Enable experimental exact axial box-stack solver" OFF)
 option(BOX3D_DISABLE_SIMD "Disable SIMD math (slower)" OFF)
 option(BOX3D_COMPILE_WARNING_AS_ERROR "Compile warnings as errors" OFF)
 option(BOX3D_DOUBLE_PRECISION "Enable double precision for large worlds" OFF)

@@ -174,6 +174,9 @@ if(BOX3D_VALIDATE)
 endif()
 
 target_compile_definitions(box3d PRIVATE ${BOX3D_SIMD_DEFINITIONS})
+if (BOX3D_EXPERIMENTAL_AXIAL_STACKS)
+	target_compile_definitions(box3d PRIVATE BOX3D_EXPERIMENTAL_AXIAL_STACKS)
+endif()
 target_compile_options(box3d PRIVATE ${BOX3D_SIMD_OPTIONS})
 
 if (BOX3D_DOUBLE_PRECISION)

@@ -1,0 +1,119 @@
+// Focused checks for the experimental axial solver. Uses the public API only.
+#include <box3d/box3d.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+namespace
+{
+void Require( bool condition, const char* message )
+{
+	if ( !condition )
+	{
+		std::fprintf( stderr, "Axial solver check failed: %s\n", message );
+		std::exit( 1 );
+	}
+}
+
+b3WorldId CreateWorld( float gravity, int workers )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity.y = gravity;
+	wd.workerCount = workers;
+	wd.enableSleep = false;
+	b3WorldId world = b3CreateWorld( &wd );
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.position = { 0, -1, 0 };
+	b3BodyId floor = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3BoxHull hull = b3MakeBoxHull( 100, 1, 100 );
+	b3CreateHullShape( floor, &sd, &hull.base );
+	return world;
+}
+
+b3BodyId CreateBox( b3WorldId world, b3Pos position, float halfHeight, float density, float verticalSpeed = 0 )
+{
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	bd.position = position;
+	bd.linearVelocity.y = verticalSpeed;
+	b3BodyId body = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	sd.density = density;
+	b3BoxHull hull = b3MakeBoxHull( 0.5f, halfHeight, 0.5f );
+	b3CreateHullShape( body, &sd, &hull.base );
+	return body;
+}
+
+void CheckMixedStack( int workers )
+{
+	b3WorldId world = CreateWorld( -10.0f, workers );
+	std::vector<b3BodyId> bodies;
+	std::vector<float> expected;
+	float height = 0.0f;
+	for ( int i = 0; i < 12; ++i )
+	{
+		float halfHeight = i % 2 == 0 ? 0.25f : 0.75f;
+		for ( int column = 0; column < 8; ++column )
+		{
+			bodies.push_back( CreateBox( world, { float( 2 * column ), height + halfHeight + 2.0f + i * 0.5f, 0 },
+				halfHeight, 100.0f * ( i + 1 ) ) );
+			expected.push_back( height + halfHeight );
+		}
+		height += 2.0f * halfHeight;
+	}
+	for ( int frame = 0; frame < 1200; ++frame )
+	{
+		b3World_Step( world, 1.0f / 60, 4 );
+	}
+	for ( size_t i = 0; i < bodies.size(); ++i )
+	{
+		b3Pos p = b3Body_GetPosition( bodies[i] );
+		b3Quat q = b3Body_GetRotation( bodies[i] );
+		Require( std::abs( p.x - float( 2 * ( i % 8 ) ) ) < 1e-5 && std::abs( p.z ) < 1e-5,
+			"mixed stack lateral drift" );
+		Require( std::abs( p.y - expected[i] ) < 1e-4, "mixed stack final height" );
+		Require( b3Length( q.v ) < 1e-5 && b3Length( b3Body_GetLinearVelocity( bodies[i] ) ) < 1e-4,
+			"mixed stack tilt or residual velocity" );
+	}
+
+	// A lateral impulse must be simulated, not discarded by the axial path.
+	b3BodyId top = bodies.back();
+	b3Pos before = b3Body_GetPosition( top );
+	b3Body_ApplyLinearImpulseToCenter( top, { b3Body_GetMass( top ), 0, 0 }, true );
+	b3World_Step( world, 1.0f / 60, 4 );
+	Require( b3Body_GetPosition( top ).x > before.x + 1e-4, "lateral impulse must leave the axial path" );
+	b3DestroyWorld( world );
+}
+
+void CheckInelasticMomentum()
+{
+	b3WorldId world = CreateWorld( 0.0f, 1 );
+	b3BodyId a = CreateBox( world, { 0, 5, 0 }, 0.5f, 1000.0f, 3.0f );
+	b3BodyId b = CreateBox( world, { 0, 7, 0 }, 0.5f, 2000.0f );
+	for ( int frame = 0; frame < 60; ++frame )
+	{
+		b3World_Step( world, 1.0f / 60, 4 );
+		float gap = float( b3Body_GetPosition( b ).y - b3Body_GetPosition( a ).y ) - 1.0f;
+		Require( gap >= -1e-4f, "inelastic impact penetration" );
+	}
+	b3Vec3 va = b3Body_GetLinearVelocity( a ), vb = b3Body_GetLinearVelocity( b );
+	// 1000 * 3 + 2000 * 0 = (1000 + 2000) * 1.
+	Require( std::abs( va.y - 1.0f ) < 1e-4f && std::abs( vb.y - 1.0f ) < 1e-4f,
+		"inelastic impact momentum conservation" );
+	Require( b3Length( b3Body_GetAngularVelocity( a ) ) < 1e-5f &&
+			b3Length( b3Body_GetAngularVelocity( b ) ) < 1e-5f,
+		"centered impact must not generate angular velocity" );
+	b3DestroyWorld( world );
+}
+}
+
+int main()
+{
+	CheckMixedStack( 1 );
+	CheckMixedStack( 4 );
+	CheckInelasticMomentum();
+	std::puts( "All experimental axial-stack checks passed." );
+}

@@ -208,6 +208,10 @@ static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* contex
 	b3TracyCZoneEnd( integrate_positions );
 }
 
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+#include "axial_stack_solver.inl"
+#endif
+
 static void b3PrepareJointsTask( b3SolverBlock block, b3StepContext* context )
 {
 	b3TracyCZoneNC( prepare_joints, "PrepJoints", b3_colorOldLace, true );
@@ -1461,6 +1465,31 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		stepContext->staticSims = b3GetSolverSet( world, b3_staticSet )->bodySims.data;
 		stepContext->states = awakeSet->bodyStates.data;
 
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+		stepContext->graph = graph;
+		stepContext->axialWorkspace = NULL;
+		if ( b3TryAxialSolve( stepContext ) )
+		{
+			b3Array_Resize( world->bodyMoveEvents, awakeBodyCount );
+			world->profile.solverSetup = b3GetMillisecondsAndReset( &setupTicks );
+			b3TracyCZoneEnd( solver_setup );
+			stepContext->constraintTicks = b3GetTicks();
+			for ( int i = 0; i < world->workerCount; ++i )
+			{
+				b3TaskContext* taskContext = b3Array_Get( world->taskContexts, i );
+				b3SetBitCountAndClear( &taskContext->jointStateBitSet, b3GetIdCapacity( &world->jointIdPool ) );
+				b3SetBitCountAndClear( &taskContext->hitEventBitSet, b3GetIdCapacity( &world->contactIdPool ) );
+				taskContext->hasHitEvents = false;
+			}
+			if ( world->splitIslandId != B3_NULL_INDEX )
+			{
+				b3AddTask( stepContext, b3_taskIslandSplit, &b3SplitIslandTask, world );
+			}
+			b3StageParallelFor( world, b3_taskSolver, b3AxialSolveTask, stepContext->axialWorkspace->rootCount, 1, stepContext );
+			return true;
+		}
+#endif
+
 		// count contacts, joints, and colors
 		int activeColorCount = 0;
 		for ( int i = 0; i < B3_GRAPH_COLOR_COUNT - 1; ++i )
@@ -1910,32 +1939,42 @@ void b3BeginFinalize( b3World* world, b3StepContext* stepContext )
 
 void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 {
-	// Free in reverse order
-	b3GraphColor* overflow = world->constraintGraph.colors + B3_OVERFLOW_INDEX;
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+	if ( stepContext->axialWorkspace != NULL )
+	{
+		b3FreeAxialWorkspace( world, stepContext->axialWorkspace );
+		stepContext->axialWorkspace = NULL;
+	}
+	else
+#endif
+	{
+		// Free in reverse order
+		b3GraphColor* overflow = world->constraintGraph.colors + B3_OVERFLOW_INDEX;
 
-	b3StackFree( &world->stack, stepContext->graphBlocks );
-	b3StackFree( &world->stack, stepContext->jointBlocks );
-	b3StackFree( &world->stack, stepContext->meshBlocks );
-	b3StackFree( &world->stack, stepContext->convexBlocks );
-	b3StackFree( &world->stack, stepContext->bodyBlocks );
-	b3StackFree( &world->stack, stepContext->stages );
-	b3StackFree( &world->stack, overflow->manifoldConstraints );
-	b3StackFree( &world->stack, overflow->contactConstraints );
-	b3StackFree( &world->stack, stepContext->wideMeshConstraints );
-	b3StackFree( &world->stack, stepContext->wideMeshManifoldStarts );
-	b3StackFree( &world->stack, stepContext->meshLaneOrder );
-	b3StackFree( &world->stack, stepContext->wideConstraints );
+		b3StackFree( &world->stack, stepContext->graphBlocks );
+		b3StackFree( &world->stack, stepContext->jointBlocks );
+		b3StackFree( &world->stack, stepContext->meshBlocks );
+		b3StackFree( &world->stack, stepContext->convexBlocks );
+		b3StackFree( &world->stack, stepContext->bodyBlocks );
+		b3StackFree( &world->stack, stepContext->stages );
+		b3StackFree( &world->stack, overflow->manifoldConstraints );
+		b3StackFree( &world->stack, overflow->contactConstraints );
+		b3StackFree( &world->stack, stepContext->wideMeshConstraints );
+		b3StackFree( &world->stack, stepContext->wideMeshManifoldStarts );
+		b3StackFree( &world->stack, stepContext->meshLaneOrder );
+		b3StackFree( &world->stack, stepContext->wideConstraints );
 
-	stepContext->graphBlocks = NULL;
-	stepContext->jointBlocks = NULL;
-	stepContext->meshBlocks = NULL;
-	stepContext->convexBlocks = NULL;
-	stepContext->bodyBlocks = NULL;
-	stepContext->stages = NULL;
-	stepContext->wideMeshConstraints = NULL;
-	stepContext->wideMeshManifoldStarts = NULL;
-	stepContext->meshLaneOrder = NULL;
-	stepContext->wideConstraints = NULL;
+		stepContext->graphBlocks = NULL;
+		stepContext->jointBlocks = NULL;
+		stepContext->meshBlocks = NULL;
+		stepContext->convexBlocks = NULL;
+		stepContext->bodyBlocks = NULL;
+		stepContext->stages = NULL;
+		stepContext->wideMeshConstraints = NULL;
+		stepContext->wideMeshManifoldStarts = NULL;
+		stepContext->meshLaneOrder = NULL;
+		stepContext->wideConstraints = NULL;
+	}
 
 	world->profile.transforms = b3GetMilliseconds( stepContext->transformTicks );
 

@@ -164,6 +164,13 @@ static float b3DefaultRestitutionCallback( float restitutionA, uint64_t material
 	return b3MaxFloat( restitutionA, restitutionB );
 }
 
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+bool b3WorldHasDefaultMaterialCallbacks( const b3World* world )
+{
+	return world->frictionCallback == b3DefaultFrictionCallback && world->restitutionCallback == b3DefaultRestitutionCallback;
+}
+#endif
+
 static void b3CreateWorkerContexts( b3World* world )
 {
 	b3Array_Resize( world->taskContexts, world->workerCount );

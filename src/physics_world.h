@@ -374,3 +374,7 @@ static inline void b3FreeManifolds( b3World* world, b3Manifold* manifolds, int c
 	b3FreeElement( world->manifoldAllocators + count - 1, manifolds );
 	b3UnlockMutex( world->manifoldAllocatorMutex );
 }
+
+#ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
+bool b3WorldHasDefaultMaterialCallbacks( const b3World* world );
+#endif
