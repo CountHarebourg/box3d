@@ -1,8 +1,9 @@
 # Experimental exact axial stack solver
 
 **Status: opt-in research, not a replacement for the general 3D solver.**
-The normal Box3D build is unchanged. The general perturbation acceptance gate
-has not passed; do not enable this option globally in a production application.
+The normal Box3D build is unchanged. The extended stack gate has passed,
+but the ordinary fallback timing gate is not consistently clean; do not
+enable this option globally in a production application.
 
 ## Why this works
 
@@ -747,3 +748,39 @@ Native-only Release executable solver .text is unchanged.
 
 3200-body unsupported accuracy matches native at 1, 2, 4 and 8
 workers (1200 frames each); legacy axial-only solver .text is also unchanged.
+
+## Fallback tail follow-up (Windows revision f24aadc)
+
+The latest Windows run passed 38 accuracy workloads, 30 main performance
+metrics, both full engine suites and both focused suites. The 800-body
+fallback ratios (median / mean / p95) improved to 0.9884 / 0.9875 / 0.9859.
+The large fallback improved to 0.9917 / 0.9943 / 1.0087, leaving a single
+strict timing failure. Large initial impact remains 0.7600 / 0.7923 / 0.7726.
+
+Eight additional scheduler variants were screened: longer spin budgets,
+fewer/more blocks, release stage publication, private setup stores,
+a generation-tagged cursor, and stopping non-orchestrator scans on the first
+failed claim. None demonstrated a consistent additional benefit; no solver
+source change was retained. Some exploratory measurements overlapped and
+are explicitly not acceptance evidence. A subsequent isolated 24-pair
+native/current comparison gave:
+
+| Large unsupported fallback | Median | Mean | p95 |
+| --- | ---: | ---: | ---: |
+| Unrestricted scheduling | 1.044 | 1.045 | 1.060 |
+| Fixed CPU affinity (0-3) | 0.992 | 0.990 | 0.998 |
+
+These inconsistent results do not establish zero fallback regression.
+The runner now collects 24 balanced candidate/native pairs per fallback
+workload, reports the two 12-pair medians as diagnostics, and runs a
+12-pair identical-native A/A control on the 3200-body fallback.
+All samples are retained. Neither the half medians nor the control
+can waive a candidate failure; the strict median ratio limit is still
+1.0 for each of median, mean, and p95. Production defaults are unchanged.
+See `fallback_tail_followup.json` for raw timing ratios and selected
+Windows accuracy data.
+
+The local identical-native control itself measured 1.0185 / 1.0180 /
+0.9813 with unrestricted scheduling, illustrating why a small performance
+difference requires repeated, controlled measurement. It does not prove
+that the candidate is regression-free.

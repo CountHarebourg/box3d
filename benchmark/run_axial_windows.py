@@ -19,6 +19,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPEATS = 5
+FALLBACK_REPEATS = 24
+FALLBACK_CONTROL_REPEATS = 12
 JOBS = min(8, os.cpu_count() or 1)
 METRICS = ("median_us", "mean_us", "p95_us")
 
@@ -89,6 +91,8 @@ class Run:
             "python": sys.version,
             "parallel_build_jobs": JOBS,
             "paired_repeats": REPEATS,
+            "fallback_paired_repeats": FALLBACK_REPEATS,
+            "fallback_control_repeats": FALLBACK_CONTROL_REPEATS,
             "commands": [],
             "builds": {},
             "tests": {},
@@ -202,7 +206,7 @@ class Run:
             self.report["holdouts"][label] = record
             try:
                 # Even sample count balances which executable runs first.
-                repeats = 12 if label.startswith("fallback_") else REPEATS
+                repeats = FALLBACK_REPEATS if label.startswith("fallback_") else REPEATS
                 for i in range(repeats):
                     order = [("native", native), ("axial", axial)]
                     if i % 2:
@@ -215,8 +219,36 @@ class Run:
                     m: statistics.median(s["axial"][m] / s["native"][m] for s in samples)
                     for m in METRICS
                 }
+                if label.startswith("fallback_"):
+                    half = repeats // 2
+                    record["half_ratios_diagnostic_only"] = [
+                        {m: statistics.median(s["axial"][m] / s["native"][m]
+                                              for s in part) for m in METRICS}
+                        for part in (samples[:half], samples[half:])
+                    ]
             except Exception as exc:
                 self.error(str(exc))
+
+        # A/A control: quantify timing variability when identical native binaries
+        # are compared. These measurements are diagnostic only, and cannot
+        # waive a failure in any candidate/native performance metric.
+        control = {"samples": []}
+        self.report["fallback_native_control"] = control
+        args = ["--height", "50", "--grid", "8", "--workers", "4",
+                "--scene", "6", "--steps", "1200", "--timing"]
+        try:
+            for i in range(FALLBACK_CONTROL_REPEATS):
+                order = ("a", "b") if i % 2 == 0 else ("b", "a")
+                sample = {}
+                for mode in order:
+                    sample[mode] = self.bench(native, f"fallback_control_{i + 1}_{mode}", args)
+                control["samples"].append(sample)
+            control["ratios_b_over_a"] = {
+                m: statistics.median(s["b"][m] / s["a"][m] for s in control["samples"])
+                for m in METRICS
+            }
+        except Exception as exc:
+            self.error(str(exc))
 
         # Separate diagnostics: inspect setup/solve phase costs without changing
         # the strict timing samples or their acceptance thresholds.
@@ -345,6 +377,9 @@ class Run:
             elif "peak_up" in data:
                 lines.append(f"{key}: drift={data['final_drift']:.6g} m, "
                              f"peak_up={data['peak_up']:.6g} m/s, tilt={data['peak_tilt']:.6g} deg")
+        control = self.report.get("fallback_native_control", {})
+        if "ratios_b_over_a" in control:
+            lines += ["", "Identical-native control (diagnostic only): " + str(control["ratios_b_over_a"])]
         lines += ["", f"Additional failed checks: {len(self.report['holdout_failures'])}"]
         for failure in self.report["holdout_failures"]:
             lines.append(str(failure))
