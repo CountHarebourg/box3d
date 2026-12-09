@@ -123,6 +123,40 @@ static void b3FreeAxialWorkspace( b3World* world, b3AxialWorkspace* work )
 	b3StackFree( &world->stack, work );
 }
 
+// Admission guarantees identity current rotations, one static support, and
+// a single four-point vertical manifold. Refresh accepted contacts in their
+// owning column task. Cached rotations that are not identity still need the
+// generic rotational correction.
+static void b3AxialPrepareContact( b3StepContext* ctx, b3Contact* contact )
+{
+	if ( ( contact->flags & b3_simRecycled ) == 0 )
+	{
+		return;
+	}
+	if ( !b3AxialIsZero( contact->cachedRotationA.v ) || fabsf( contact->cachedRotationA.s ) != 1 ||
+		!b3AxialIsZero( contact->cachedRotationB.v ) || fabsf( contact->cachedRotationB.s ) != 1 )
+	{
+		b3PrepareRecycledContact( contact, ctx->sims, ctx->staticSims );
+		return;
+	}
+
+	int a = b3DecodeAwakeIndex( contact->encodedBodySimA );
+	int b = b3DecodeAwakeIndex( contact->encodedBodySimB );
+	const b3BodySim* sa = a >= 0 ? ctx->sims + a : ctx->staticSims;
+	const b3BodySim* sb = b >= 0 ? ctx->sims + b : ctx->staticSims;
+	float dy = (float)( sb->center.y - sa->center.y );
+	b3Manifold* m = contact->manifolds;
+	float ny = m->normal.y;
+	for ( int k = 0; k < 4; k++ )
+	{
+		b3ManifoldPoint* mp = m->points + k;
+		mp->separation = mp->baseSeparation + ( dy + ( mp->anchorB.y - mp->anchorA.y ) ) * ny;
+		mp->normalVelocity = 0;
+		mp->persisted = true;
+	}
+	contact->flags &= ~b3_simRecycled;
+}
+
 static void b3AxialSolveTask( int start, int end, int workerIndex, void* context )
 {
 	(void)workerIndex;
@@ -196,6 +230,7 @@ static void b3AxialSolveTask( int start, int end, int workerIndex, void* context
 				continue;
 			}
 			b3Contact* contact = w->nodes[i].contact;
+			b3AxialPrepareContact( ctx, contact );
 			contact->flags |= b3_simAxialWarmStart;
 			b3Manifold* m = contact->manifolds;
 			m->frictionImpulse = b3Vec3_zero;
@@ -525,12 +560,6 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 	if ( offset != count )
 	{
 		goto fail;
-	}
-	// Commit to path only after complete validation; refresh recycled contacts.
-	for ( int i = 0; i < count; i++ ) if ( nodes[i].contact )
-	{
-		b3Contact* co = nodes[i].contact;
-		b3PrepareRecycledContact( co, ctx->sims, ctx->staticSims );
 	}
 
 	ctx->axialWorkspace = work;

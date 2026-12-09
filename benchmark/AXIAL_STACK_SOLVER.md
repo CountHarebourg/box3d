@@ -220,3 +220,52 @@ the compiler/cache configuration, executable hashes, timings and failed
 metrics. No source or binaries are included. Review-required results are
 expected for current lateral-perturbation holdouts. Run `Run.bat --no-pause`
 if invoking the runner from automation.
+
+## Parallel recycled-contact refresh (Windows feedback)
+
+The first successful Windows runner confirmed the aligned-stack stability
+improvements. However, its 3200-body / 4-worker timing ratios versus native
+were 0.976 staggered, 1.126 touching, 1.100 compact, and 1.184 during the
+360-frame impact window (median). This was not a performance acceptance.
+
+Linux profiling identified serial contact refresh as a substantial part of
+axial admission overhead. Move this refresh into the owning independent
+column task after admission has finished. For identity current and cached
+rotations, a vertical manifold requires only relative Y translation; retain
+the ordinary rotational refresh for any other cached rotation. Group up to
+four columns per dispatch block, retaining small blocks when there are few
+columns relative to workers. No admission rules or physics tolerances change.
+
+Five rotated paired repeats, Release GCC 14.2, Intel Xeon Platinum 8573C
+virtualized Linux, pinned to one or four CPUs. Ratios are new/native or
+new/previous axial; smaller is better.
+
+| Bodies / workers | Scene | Native median | Native mean | Native p95 | Prior axial median |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 800 / 1 | Staggered | .361 | .427 | .493 | .839 |
+| 800 / 1 | Touching | .403 | .425 | .460 | .841 |
+| 800 / 1 | Compact | .397 | .394 | .396 | .842 |
+| 800 / 1 | Non-axial fallback | 1.0002 | .996 | 1.009 | 1.0003 |
+| 800 / 1 | Impact (360 frames) | .541 | .555 | .504 | .985 |
+| 3200 / 4 | Staggered | .596 | .613 | .632 | .787 |
+| 3200 / 4 | Touching | .649 | .655 | .627 | .803 |
+| 3200 / 4 | Compact | .679 | .665 | .606 | .828 |
+| 3200 / 4 | Non-axial fallback | 1.005 | 1.010 | 1.002 | .993 |
+| 3200 / 4 | Impact (360 frames) | .732 | .775 | .713 | .833 |
+
+All recorded non-timing metrics in 15 original cases and three extra
+holdouts were unchanged from prior axial measurements. The full release
+unit suite and focused axial checks passed; the focused checks additionally
+passed with validation and UBSan enabled. The default-off solver object
+`.text` section was byte-identical to the previous default-off build.
+
+The fallback ratios are near parity but do not pass every exact 1.0 timing
+threshold. The lateral-perturbation accuracy failures also remain. This
+is an experimental optimization, not a production acceptance, and the
+Windows timings must be remeasured on the target machine. Raw local
+measurements are in `axial_parallel_refresh_results.json`.
+
+The runner now adds separate `--timing --profile` diagnostic invocations
+for 3200-body touching and impact cases. Their JSON contains the mean
+profile phases (microseconds) for each half of the run. These diagnostics
+do not change the strict timing cases or thresholds.

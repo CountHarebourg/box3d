@@ -215,6 +215,18 @@ class Run:
             except Exception as exc:
                 self.error(str(exc))
 
+        # Separate diagnostics: inspect setup/solve phase costs without changing
+        # the strict timing samples or their acceptance thresholds.
+        for scene, steps in ((1, 1200), (0, 360)):
+            for mode, exe in (("native", native), ("axial", axial)):
+                key = f"profile_scene{scene}_{mode}"
+                try:
+                    self.report["holdouts"][key] = self.bench(
+                        exe, key, ["--height", "50", "--grid", "8", "--workers", "4",
+                                   "--scene", str(scene), "--steps", str(steps), "--timing", "--profile"])
+                except Exception as exc:
+                    self.error(str(exc))
+
         # The unloaded top box intentionally travels 0.9 m. Treating all
         # lateral drift as an error would reward suppression of its impulse.
         failures = self.report["holdout_failures"]

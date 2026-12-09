@@ -15,7 +15,7 @@ namespace
 struct Config
 {
 	int height = 50, grid = 1, workers = 1, steps = 1200, hz = 60, subSteps = 4, scene = 0;
-	bool timing = false, sleep = false;
+	bool timing = false, sleep = false, profile = false;
 };
 
 struct Pose
@@ -95,6 +95,11 @@ bool Parse( int argc, char** argv, Config& c )
 			c.timing = true;
 			continue;
 		}
+		if ( std::strcmp( key, "--profile" ) == 0 )
+		{
+			c.profile = true;
+			continue;
+		}
 		if ( std::strcmp( key, "--sleep" ) == 0 )
 		{
 			c.sleep = true;
@@ -131,7 +136,7 @@ int main( int argc, char** argv )
 	if ( !Parse( argc, argv, c ) )
 	{
 		std::fprintf( stderr, "Usage: stack_stability [--height N] [--grid N] [--workers N] [--steps N] "
-			"[--hz N] [--sub N] [--scene 0..5] [--timing] [--sleep]\n" );
+			"[--hz N] [--sub N] [--scene 0..5] [--timing] [--sleep] [--profile]\n" );
 		return 2;
 	}
 	b3WorldDef wd = b3DefaultWorldDef();
@@ -181,6 +186,9 @@ int main( int argc, char** argv )
 	double peakUp = 0, lateSpeed = 0, lateUp = 0;
 	int tipped = 0, escaped = 0, peakTipped = 0, peakEscaped = 0;
 
+	// Separate opt-in diagnostic run; never collected by strict timing gates.
+	double profileSum[2][6] = {};
+	int profileCount[2] = {};
 	for ( int frame = 0; frame < c.steps; ++frame )
 	{
 		if ( c.scene >= 3 && frame == 2 * c.hz )
@@ -196,6 +204,15 @@ int main( int argc, char** argv )
 		b3World_Step( world, 1.0f / c.hz, c.subSteps );
 		auto end = std::chrono::steady_clock::now();
 		times.push_back( std::chrono::duration<double, std::micro>( end - begin ).count() );
+
+		if ( c.profile )
+		{
+			int half = frame < c.steps / 2 ? 0 : 1;
+			b3Profile p = b3World_GetProfile( world );
+			const float fields[] = { p.step, p.collide, p.solve, p.solverSetup, p.constraints, p.transforms };
+			for ( int i = 0; i < 6; ++i ) { profileSum[half][i] += 1000.0 * fields[i]; }
+			++profileCount[half];
+		}
 
 		if ( c.timing && frame + 1 != c.steps )
 		{
@@ -281,6 +298,23 @@ int main( int argc, char** argv )
 		std::printf( ",\"peak_drift\":%.9g,\"peak_tilt\":%.9g,\"sat_adjacent\":%.9g,\"reported\":%.9g,"
 			"\"floor\":%.9g,\"peak_up\":%.9g,\"late_speed\":%.9g,\"late_up\":%.9g,\"peak_tipped\":%d,\"peak_escaped\":%d",
 			peakDrift, peakTilt, peakSAT, peakReported, peakFloor, peakUp, lateSpeed, lateUp, peakTipped, peakEscaped );
+	}
+	if ( c.profile )
+	{
+		const char* halves[] = { "first_half", "second_half" };
+		const char* names[] = { "step", "collide", "solve", "solver_setup", "constraints", "transforms" };
+		std::printf( ",\"profile_us\":{" );
+		for ( int half = 0; half < 2; ++half )
+		{
+			std::printf( "%s\"%s\":{", half == 0 ? "" : ",", halves[half] );
+			for ( int i = 0; i < 6; ++i )
+			{
+				double meanProfile = profileCount[half] ? profileSum[half][i] / profileCount[half] : 0;
+				std::printf( "%s\"%s\":%.9g", i == 0 ? "" : ",", names[i], meanProfile );
+			}
+			std::printf( "}" );
+		}
+		std::printf( "}" );
 	}
 	std::puts( "}" );
 	b3DestroyWorld( world );

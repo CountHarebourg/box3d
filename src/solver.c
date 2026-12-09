@@ -1485,7 +1485,11 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 			{
 				b3AddTask( stepContext, b3_taskIslandSplit, &b3SplitIslandTask, world );
 			}
-			b3StageParallelFor( world, b3_taskSolver, b3AxialSolveTask, stepContext->axialWorkspace->rootCount, 1, stepContext );
+			// Group nearby column tasks to reduce dispatch and cache-line
+			// contention, but retain at least two blocks per worker when possible.
+			int rootCount = stepContext->axialWorkspace->rootCount;
+			int minRange = b3MaxInt( 1, b3MinInt( 4, rootCount / ( 2 * world->workerCount ) ) );
+			b3StageParallelFor( world, b3_taskSolver, b3AxialSolveTask, rootCount, minRange, stepContext );
 			return true;
 		}
 #endif
