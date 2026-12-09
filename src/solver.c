@@ -1516,7 +1516,15 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 #ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
 		stepContext->graph = graph;
 		stepContext->axialWorkspace = NULL;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        // Both specialized solvers require this world topology. Reject before
+        // either admission scan in ordinary multi-support/sleeping worlds.
+        bool supportWorldEligible = b3GetSolverSet( world, b3_staticSet )->bodySims.count == 1 &&
+            b3GetIdCount( &world->bodyIdPool ) == awakeBodyCount + 1;
+        if ( supportWorldEligible && b3TryAxialSolve( stepContext ) )
+#else
 		if ( b3TryAxialSolve( stepContext ) )
+#endif
 		{
 			b3Array_Resize( world->bodyMoveEvents, awakeBodyCount );
 			world->profile.solverSetup = b3GetMillisecondsAndReset( &setupTicks );
@@ -1543,7 +1551,7 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 #endif
 
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
-        stepContext->supportNodes = b3BuildSupportChains( stepContext );
+        stepContext->supportNodes = supportWorldEligible ? b3BuildSupportChains( stepContext ) : NULL;
         if(stepContext->supportNodes)
         {
             int rootCount = stepContext->supportRootCount;
@@ -1575,11 +1583,15 @@ void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t s
         bool anyExact=false,allExact=support!=NULL;
         if ( support )
         {
-            for ( int i = 0; i < awakeBodyCount; ++i )
+            // A chain's classification is uniform, including invalid
+            // chains. Every node is reachable from exactly one root.
+            const int* roots = (const int*)( support + awakeBodyCount );
+            for ( int r = 0; r < stepContext->supportRootCount; ++r )
             {
-                anyExact |= support[i].exact;
-                allExact &= support[i].exact;
-                stepContext->useSupportWide |= !support[i].exact && !support[i].invalid && support[i].contact != NULL;
+                const b3SupportNode* root = support + roots[r];
+                anyExact |= root->exact;
+                allExact &= root->exact;
+                stepContext->useSupportWide |= !root->exact && !root->invalid && root->contact != NULL;
             }
         }
         // No admitted chains: restore the ordinary integration and SIMD paths.

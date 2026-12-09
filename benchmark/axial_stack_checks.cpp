@@ -178,6 +178,19 @@ void CheckDampedFreeMotion()
 	b3DestroyWorld( world );
 }
 
+// A push used to correct overlap must not survive the unbiased relaxation.
+void CheckOverlapRelaxation()
+{
+	b3WorldId world = CreateWorld( 0.0f, 1 );
+	b3BodyId box = CreateBox( world, { 0, 0.4995, 0 }, 0.5f, 1000.0f );
+	const double initialY = b3Body_GetPosition( box ).y;
+	b3World_Step( world, 1.0f / 60, 4 );
+	Require( b3Body_GetPosition( box ).y > initialY, "overlap correction must move the box outwards" );
+	Require( std::abs( b3Body_GetLinearVelocity( box ).y ) < 1e-6f,
+		"overlap correction must not generate persistent upward velocity" );
+	b3DestroyWorld( world );
+}
+
 void CheckInelasticMomentum()
 {
 	b3WorldId world = CreateWorld( 0.0f, 1 );
@@ -205,6 +218,7 @@ int main()
 	CheckMixedStack( 1 );
 	CheckMixedStack( 4 );
 	CheckInelasticMomentum();
+	CheckOverlapRelaxation();
 	CheckDampedFreeMotion();
 	CheckGravityUnload( 0.0f );
 	CheckGravityUnload( 10.0f );

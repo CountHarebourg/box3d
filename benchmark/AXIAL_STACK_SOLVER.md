@@ -481,3 +481,96 @@ See `support_chain_results.json` for raw accuracy results, individual
 timing samples, unrestricted and balanced retests, and status. The
 Windows runner uses a balanced 12-pair fallback comparison without
 changing the ratio threshold.
+
+## Windows follow-up: reduce admission and projection costs
+
+Windows result `BOX3D_AXIAL_20261210-013733-437205_SEND_ME.zip`
+(revision `eb769b1cc2f0d4b46eaadbbf6590f56407d1e200`) confirmed
+all 38 accuracy workloads and both unsupported-world timing holdouts.
+The 3,200-body lateral and offset median ratios remained 1.019 and
+1.032; the offset mean ratio was 1.008 and the initial 360-frame
+impact median ratio was 1.077. Those four measurements failed the
+unchanged strict gate.
+
+The follow-up preserves the same model and thresholds while reducing
+work on both admitted and rejected worlds:
+
+- Reject incompatible world topology before either specialized solver;
+  sample only for early rejection of contacts crossing axial columns.
+  Successful axial admission still validates every body and contact.
+- Combine axial eligibility, column scratch initialization and traversal,
+  and reuse the previous body plane and delta positions in ordered
+  columns. Cache the constant force/damping terms for moving substeps.
+- Skip mass-weighted projection only when the **free** velocities already
+  satisfy every corresponding contact inequality. The unbiased
+  relaxation uses the free velocities, not overlap-corrected velocities;
+  a focused regression checks that correction cannot create a jump.
+- Evaluate aligned offset support chains in one top-down pressure pass
+  and store contacts only after the entire chain is admitted. Classify
+  the chains using their compact roots rather than all bodies.
+
+No tolerance, substep count, stability target, or timing threshold was
+changed. Both options remain OFF by default.
+
+### Follow-up local validation (GCC 14.2, Linux x86-64)
+
+All 38 accuracy cases and all 30 original/extended timing metrics passed
+in five alternating native/candidate pairs per case.
+
+| Workload | 800 bodies median ratio | 3200 bodies median ratio |
+| --- | ---: | ---: |
+| Falling | 0.346 | 0.608 |
+| Touching | 0.392 | 0.682 |
+| Compact | 0.391 | 0.637 |
+| Lateral | 0.404 | 0.714 |
+| Offset lateral | 0.433 | 0.717 |
+
+The accuracy measurements still report zero final drift and zero peak
+upward speed for the 3,200-body undisturbed falling stacks. For the
+125-box lateral case, final drift is 2.36 mm instead of 80.09 m, with
+zero tipped instead of 107.
+
+Independent paired timings with fixed CPU affinity (12 balanced pairs
+for fallback, six balanced native/previous/candidate permutations for
+other scenes):
+
+| Workload | Candidate/native median / mean / p95 | Candidate/previous median |
+| --- | --- | ---: |
+| 800-body unsupported | 1.002 / 1.001 / 1.009 | — |
+| 3200-body unsupported | 1.006 / 1.012 / 1.035 | — |
+| 800-body initial impact | 0.479 / 0.544 / 0.556 | 0.874 |
+| 3200-body initial impact | 0.750 / 0.791 / 0.762 | 1.008 |
+| 3200-body lateral | 0.659 / 0.664 / 0.638 | 0.817 |
+| 3200-body offset lateral | 0.692 / 0.693 / 0.665 | 0.819 |
+
+All fallback accuracy measurements match native exactly. The literal
+fallback timing gate remains unpassed locally; do not discard those
+samples or use the main benchmark pass as proof of universal
+no-regression. The large disturbance cases have improved markedly
+relative to the previous candidate, but the fixed-affinity large
+initial-impact test did not demonstrate an improvement over that
+candidate. A fresh Windows run is required before acceptance.
+See `support_chain_windows_followup.json` for the full results and
+individual samples.
+
+The full Release unit-test suite and both focused checks passed.
+The assertion/validation/UBSan build passed both focused checks and
+360-frame 3,200-body runs for falling, lateral, offset and unsupported
+scenes. Compiling the before/after native-only solver with identical
+GCC Release flags produced byte-identical executable `.text` sections.
+
+A separate unrestricted scheduling comparison (same balanced order)
+returned the following additional candidate/native ratios, retaining
+all restricted and unrestricted samples in the report:
+
+| Workload | Median | Mean | p95 |
+| --- | ---: | ---: | ---: |
+| 800-body unsupported | 0.993 | 0.964 | 0.919 |
+| 3200-body unsupported | 1.029 | 1.023 | 1.019 |
+| 3200-body initial impact | 0.740 | 0.777 | 0.740 |
+
+The 3200-body unsupported holdout remains the outstanding local
+performance blocker. The unrestricted large-impact median was 0.999
+relative to the previous candidate, so the Windows initial-impact
+regression must be remeasured rather than assumed solved. Status:
+**research candidate; not accepted for production**.

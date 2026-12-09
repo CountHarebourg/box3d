@@ -36,40 +36,77 @@ static bool b3SupportBoxEligible(b3World* world, const b3BodySim* sim, const b3H
 }
 
 #include "support_chain_wrench.inl"
-// Fast path for perfectly centered, touching, motionless box columns.
-static bool b3CenteredSupportChain(b3StepContext* ctx,b3SupportNode* nodes,int top,b3Vec3 floorHalf,const b3HullData** cached)
+// Fast path for touching, motionless, axis-aligned columns, including
+// staggered centers. Check each body's shape only once and carry the
+// preceding upper body's bottom plane down the chain.
+static bool b3AlignedSupportChain( b3StepContext* ctx, b3SupportNode* nodes, int top, b3Vec3 floorHalf,
+                                   const b3HullData** cached )
 {
-    b3World* world=ctx->world;
-    b3Pos center=ctx->sims[top].center;
-    double load=0;
-    double bottom=0;
-    for(int j=top;j>=0;j=nodes[j].lower)
+    b3World* world = ctx->world;
+    b3Pos center = ctx->sims[top].center;
+    double load = 0, mx = 0, mz = 0;
+    double bottom = 0;
+    bool centered = true;
+    for ( int j = top; j >= 0; j = nodes[j].lower )
     {
-        b3SupportNode* node=nodes+j;
-        b3BodySim* sim=ctx->sims+j;
+        b3SupportNode* node = nodes + j;
+        b3BodySim* sim = ctx->sims + j;
         b3Vec3 half;
-        if(node->invalid || node->lower==-2 || !b3AxialBodyEligible(ctx,j) ||
-            ctx->states[j].linearVelocity.y!=0 || sim->center.x!=center.x || sim->center.z!=center.z ||
-            !b3AxialBoxEligible(world,sim,&half,cached))return false;
-        if(j!=top && sim->center.y+half.y!=bottom)return false;
-        bottom=sim->center.y-half.y;
-        b3Manifold* m=node->contact->manifolds;
-        if(m->normal.x!=0 || m->normal.z!=0 || fabsf(m->normal.y)!=1)return false;
-        float cx=0,cz=0;
-        for(int k=0;k<4;++k)
+        if ( node->invalid || node->lower == -2 || !b3AxialBodyEligible( ctx, j ) ||
+             ctx->states[j].linearVelocity.y != 0 || !b3AxialBoxEligible( world, sim, &half, cached ) )
+            return false;
+        if ( j != top && sim->center.y + half.y != bottom )
+            return false;
+        bottom = sim->center.y - half.y;
+        b3Manifold* m = node->contact->manifolds;
+        if ( m->normal.x != 0 || m->normal.z != 0 || fabsf( m->normal.y ) != 1 )
+            return false;
+        float x[4], z[4], cx = 0, cz = 0;
+        bool upperB = m->normal.y > 0;
+        for ( int k = 0; k < 4; ++k )
         {
-            b3Vec3 a=m->normal.y>0?m->points[k].anchorB:m->points[k].anchorA;
-            cx+=a.x;cz+=a.z;
+            b3Vec3 a = upperB ? m->points[k].anchorB : m->points[k].anchorA;
+            x[k] = a.x; z[k] = a.z;
+            cx += a.x; cz += a.z;
         }
-        if(cx!=0 || cz!=0)return false;
-        double force=-(sim->force.y+sim->gravityScale*world->gravity.y/sim->invMass);
-        if(!(force>=0) || !isfinite(force))return false;
-        load+=force;
-        float impulse=(float)(.25*load)*ctx->h;
-        if(!isfinite(impulse))return false;
-        for(int k=0;k<4;++k)node->ref[k]=impulse;
+        double force = -( sim->force.y + sim->gravityScale * world->gravity.y / sim->invMass );
+        if ( !( force >= 0 ) || !isfinite( force ) )
+            return false;
+        load += force;
+        mx += force * sim->center.x;
+        mz += force * sim->center.z;
+        centered = centered && sim->center.x == center.x && sim->center.z == center.z;
+        float quarter = (float)( .25 * load );
+        if ( centered && cx == 0 && cz == 0 )
+        {
+            float impulse = quarter * ctx->h;
+            if ( !isfinite( impulse ) ) return false;
+            for ( int k = 0; k < 4; ++k ) node->ref[k] = impulse;
+            continue;
+        }
+        cx *= .25f; cz *= .25f;
+        float xx = 0, xz = 0, zz = 0;
+        for ( int k = 0; k < 4; ++k )
+        {
+            x[k] -= cx; z[k] -= cz;
+            xx += x[k] * x[k]; xz += x[k] * z[k]; zz += z[k] * z[k];
+        }
+        float det = xx * zz - xz * xz;
+        if ( !( det > FLT_MIN ) || !( load > 0 ) ) return false;
+        float dx = (float)( mx - load * ( sim->center.x + cx ) );
+        float dz = (float)( mz - load * ( sim->center.z + cz ) );
+        float invDet = 1 / det;
+        float ux = ( zz * dx - xz * dz ) * invDet;
+        float uz = ( xx * dz - xz * dx ) * invDet;
+        for ( int k = 0; k < 4; ++k )
+        {
+            float pressure = quarter + x[k] * ux + z[k] * uz;
+            if ( pressure < 0 || !isfinite( pressure ) ) return false;
+            node->ref[k] = pressure * ctx->h;
+            if ( !isfinite( node->ref[k] ) ) return false;
+        }
     }
-    return bottom==ctx->staticSims->center.y+floorHalf.y;
+    return bottom == ctx->staticSims->center.y + floorHalf.y;
 }
 
 // Discover chains without mutating the graph, manifolds, or body states.
@@ -91,7 +128,15 @@ static b3SupportNode* b3BuildSupportChains(b3StepContext* ctx)
     b3SupportNode* nodes=b3StackAlloc(&world->stack,count*(int)(sizeof(b3SupportNode)+sizeof(int)),"support chains");
     for(int i=0;i<count;++i)
     {
-        nodes[i]=(b3SupportNode){.lower=-2,.upper=-1};
+        // The stopping and steady wrenches are written only for a fully
+        // evaluated sticking chain. Initialize only the common fields.
+        nodes[i].lower = -2;
+        nodes[i].upper = -1;
+        nodes[i].contact = NULL;
+        nodes[i].invalid = false;
+        nodes[i].exact = false;
+        nodes[i].stick = false;
+        memset( nodes[i].ref, 0, sizeof( nodes[i].ref ) );
         b3BodySim* sim=ctx->sims+i;
         if(!(sim->invMass>=1.0e-20f) || !isfinite(sim->invMass) || (sim->flags & (b3_hadTimeOfImpact|b3_isBullet|b3_enableGyroscopicTorque|b3_fixedRotation)) || !(ctx->states[i].flags&b3_dynamicFlag) || sim->force.x!=0 || sim->force.z!=0 ||
             sim->torque.x!=0 || sim->torque.y!=0 || sim->torque.z!=0) nodes[i].invalid=true;
@@ -149,9 +194,9 @@ static void b3EvaluateSupportChainsTask(int start,int end,int workerIndex,void* 
     for(int r=start;r<end;++r)
     {
         int i=roots[r];
-        if(floorBox&&b3CenteredSupportChain(ctx,nodes,i,floorHalf,&cached))
+        if(floorBox&&b3AlignedSupportChain(ctx,nodes,i,floorHalf,&cached))
         {
-            for(int j=i;j>=0;j=nodes[j].lower){nodes[j].exact=true;}
+            for(int j=i;j>=0;j=nodes[j].lower){nodes[j].exact=true;b3StoreSupportChainContact(ctx,nodes+j);}
             continue;
         }
         bool stationary=true, tilted=false;
@@ -162,7 +207,7 @@ static void b3EvaluateSupportChainsTask(int start,int end,int workerIndex,void* 
         }
         if(stationary&&tilted&&floorBox&&b3TryStickSupportChain(ctx,nodes,i,&cached))
         {
-            for(int j=i;j>=0;j=nodes[j].lower){nodes[j].exact=true;nodes[j].stick=true;}
+            for(int j=i;j>=0;j=nodes[j].lower){nodes[j].exact=true;nodes[j].stick=true;b3StoreSupportChainContact(ctx,nodes+j);}
             continue;
         }
         double F=0,mx=0,mz=0;
@@ -222,16 +267,10 @@ static void b3EvaluateSupportChainsTask(int start,int end,int workerIndex,void* 
         for(int j=i;j>=0;j=nodes[j].lower)
         {
             if(!ok) {memset(nodes[j].ref,0,sizeof(nodes[j].ref)); nodes[j].invalid=true;}
-            else {nodes[j].exact=exact||stick;nodes[j].stick=stick; }
+            else {nodes[j].exact=exact||stick;nodes[j].stick=stick;if(nodes[j].exact)b3StoreSupportChainContact(ctx,nodes+j);}
         }
     }
-    // Store solved contacts in the same task, on disjoint chains.
-    for(int r=start;r<end;++r)
-    {
-        int i=roots[r];
-        if(!nodes[i].exact)continue;
-        for(int j=i;j>=0;j=nodes[j].lower)b3StoreSupportChainContact(ctx,nodes+j);
-    }
+
 }
 
 static void b3StoreSupportChainContact(b3StepContext* ctx, b3SupportNode* node)

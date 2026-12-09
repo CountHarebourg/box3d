@@ -21,6 +21,9 @@ typedef struct b3AxialNode
 	b3Contact* contact;
 	float separation, mass, freeVelocity, total, impulse, halfHeight;
 	float weights[4];
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    float externalDelta, dampingDenominator;
+#endif
 } b3AxialNode;
 typedef struct b3AxialPool
 {
@@ -51,12 +54,21 @@ static void b3ProjectAxialChain( b3StepContext* ctx, b3AxialNode* nodes, const i
 {
 	double shift = 0;
 	int poolCount = 0;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    float lowerDelta = 0;
+#endif
 	for ( int i = 0; i < count; i++ )
 	{
 		int id = order[i];
 		b3AxialNode* n = nodes + id;
-		float separation = n->separation + ctx->states[id].deltaPosition.y -
-			(n->prev < 0 ? 0 : ctx->states[n->prev].deltaPosition.y );
+		#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        float delta = ctx->states[id].deltaPosition.y;
+        float separation = n->separation + delta - lowerDelta;
+        lowerDelta = delta;
+#else
+        float separation = n->separation + ctx->states[id].deltaPosition.y -
+            (n->prev < 0 ? 0 : ctx->states[n->prev].deltaPosition.y );
+#endif
 		float bias = separation > 0 ? -separation * ctx->inv_h : push ?
 			b3MinFloat( -separation * (n->prev < 0 ? ctx->staticSoftness.biasRate : ctx->contactSoftness.biasRate ), ctx->world->contactSpeed ) : 0;
 		shift += bias;
@@ -157,6 +169,23 @@ static void b3AxialPrepareContact( b3StepContext* ctx, b3Contact* contact )
 	contact->flags &= ~b3_simRecycled;
 }
 
+static void b3StoreAxialContact( b3StepContext* ctx, b3AxialNode* node )
+{
+    if ( !node->contact ) return;
+    b3Contact* contact = node->contact;
+    b3AxialPrepareContact( ctx, contact );
+    contact->flags |= b3_simAxialWarmStart;
+    b3Manifold* m = contact->manifolds;
+    m->frictionImpulse = b3Vec3_zero;
+    m->twistImpulse = 0;
+    m->rollingImpulse = b3Vec3_zero;
+    for ( int k = 0; k < 4; ++k )
+    {
+        m->points[k].normalImpulse = node->weights[k] * node->impulse;
+        m->points[k].totalNormalImpulse = node->weights[k] * node->total;
+    }
+}
+
 static void b3AxialSolveTask( int start, int end, int workerIndex, void* context )
 {
 	(void)workerIndex;
@@ -190,22 +219,69 @@ static void b3AxialSolveTask( int start, int end, int workerIndex, void* context
 				impulse -= h * (sim->force.y + w->nodes[i].mass * sim->gravityScale * gravity );
 				w->nodes[i].impulse = b3MaxFloat( 0, (float ) impulse );
 				w->nodes[i].total = w->nodes[i].impulse * ctx->subStepCount;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                b3StoreAxialContact( ctx, w->nodes + i );
+#endif
 			}
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            continue;
+#endif
 		}
 		else
 		{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            // Constant across the substeps of this moving column.
+            for ( int j = 0; j < count; ++j )
+            {
+                int i = order[j];
+                const b3BodySim* sim = ctx->sims + i;
+                w->nodes[i].externalDelta = h * sim->invMass * sim->force.y + h * sim->gravityScale * gravity;
+                w->nodes[i].dampingDenominator = 1 + h * sim->linearDamping;
+            }
+#endif
 			for ( int step = 0; step < ctx->subStepCount; step++ )
 			{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                bool pushFeasible = true;
+                float lowerVelocity = 0;
+                float lowerDelta = 0;
+#endif
 				for ( int j = 0; j < count; j++ )
 				{
 					int i = order[j];
-					b3BodySim* sim = ctx->sims + i;
 					b3BodyState* state = ctx->states + i;
-					float v = (h * sim->invMass * sim->force.y + h * sim->gravityScale * gravity ) + state->linearVelocity.y / (1 + h * sim->linearDamping );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                    float v = w->nodes[i].externalDelta + state->linearVelocity.y / w->nodes[i].dampingDenominator;
+#else
+                    b3BodySim* sim = ctx->sims + i;
+                    float v = (h * sim->invMass * sim->force.y + h * sim->gravityScale * gravity ) + state->linearVelocity.y / (1 + h * sim->linearDamping );
+#endif
 					w->nodes[i].freeVelocity = v;
 					state->linearVelocity.y = v;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                    // A feasible unconstrained vector is already the
+                    // minimizer of the mass-weighted projection.
+                    if ( pushFeasible )
+                    {
+                        float gap = w->nodes[i].separation + state->deltaPosition.y - lowerDelta;
+                        float bias = gap > 0 ? -gap * ctx->inv_h :
+                            b3MinFloat( -gap * ( j == 0 ? ctx->staticSoftness.biasRate : ctx->contactSoftness.biasRate ), ctx->world->contactSpeed );
+                        pushFeasible = (double)v - lowerVelocity >= bias;
+                        lowerDelta = state->deltaPosition.y;
+                    }
+                    lowerVelocity = v;
+#endif
 				}
-				b3ProjectAxialChain( ctx, w->nodes, order, count, w->pools + offset, w->shifts + offset, true );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                if ( !pushFeasible )
+#endif
+                    b3ProjectAxialChain( ctx, w->nodes, order, count, w->pools + offset, w->shifts + offset, true );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                bool relaxFeasible = true;
+                bool unchanged = pushFeasible;
+                lowerVelocity = 0;
+                lowerDelta = 0;
+#endif
 				for ( int j = 0; j < count; j++ )
 				{
 					int i = order[j];
@@ -215,32 +291,47 @@ static void b3AxialSolveTask( int start, int end, int workerIndex, void* context
 					{
 						v = copysignf( ctx->maxLinearVelocity, v );
 						state->flags |= b3_isSpeedCapped;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                        unchanged = false;
+#endif
 					}
 					state->linearVelocity.y = v;
 					state->deltaPosition.y += h * v;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                    // The lower body's delta position has already been
+                    // integrated in this bottom-to-top traversal.
+                    if ( relaxFeasible )
+                    {
+                        float gap = w->nodes[i].separation + state->deltaPosition.y - lowerDelta;
+                        relaxFeasible = (double)w->nodes[i].freeVelocity - lowerVelocity >= -b3MaxFloat( gap, 0 ) * ctx->inv_h;
+                        lowerDelta = state->deltaPosition.y;
+                    }
+                    lowerVelocity = w->nodes[i].freeVelocity;
+#endif
 				}
-				b3ProjectAxialChain( ctx, w->nodes, order, count, w->pools + offset, w->shifts + offset, false );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                if ( relaxFeasible )
+                {
+                    // The unbiased projection minimizes distance to the
+                    // original free velocities, not the pushed velocities.
+                    for ( int j = 0; j < count; ++j )
+                    {
+                        int i = order[j];
+                        b3AxialNode* node = w->nodes + i;
+                        if ( !unchanged )
+                            ctx->states[i].linearVelocity.y = node->freeVelocity;
+                        node->impulse = 0;
+                    }
+                }
+                else
+#endif
+                    b3ProjectAxialChain( ctx, w->nodes, order, count, w->pools + offset, w->shifts + offset, false );
 			}
 		}
 		for ( int j = 0; j < count; j++ )
 		{
 			int i = order[j];
-			if ( !w->nodes[i].contact )
-			{
-				continue;
-			}
-			b3Contact* contact = w->nodes[i].contact;
-			b3AxialPrepareContact( ctx, contact );
-			contact->flags |= b3_simAxialWarmStart;
-			b3Manifold* m = contact->manifolds;
-			m->frictionImpulse = b3Vec3_zero;
-			m->twistImpulse = 0;
-			m->rollingImpulse = b3Vec3_zero;
-			for ( int k = 0; k < 4; k++ )
-			{
-				m->points[k].normalImpulse = w->nodes[i].weights[k]*w->nodes[i].impulse;
-				m->points[k].totalNormalImpulse = w->nodes[i].weights[k]*w->nodes[i].total;
-			}
+            b3StoreAxialContact( ctx, w->nodes + i );
 		}
 	}
 }
@@ -324,12 +415,29 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 	{
 		return false;
 	}
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    // Cheap rejection before the full body scan and column construction:
+    // a sampled dynamic/dynamic contact crossing XZ columns can never be
+    // admitted to the original axial model. All contacts are still
+    // validated normally when this early check succeeds.
+    for ( int c = 0; c < B3_GRAPH_COLOR_COUNT; ++c )
+    {
+        b3GraphColor* color = ctx->graph->colors + c;
+        if ( color->convexContacts.count == 0 ) continue;
+        const b3Contact* co = world->contacts.data + color->convexContacts.data[0];
+        int a = b3DecodeAwakeIndex( co->encodedBodySimA ), b = b3DecodeAwakeIndex( co->encodedBodySimB );
+        if ( a >= 0 && b >= 0 &&
+             ( ctx->sims[a].center.x != ctx->sims[b].center.x || ctx->sims[a].center.z != ctx->sims[b].center.z ) )
+            return false;
+    }
+#endif
 	int count = ctx->awakeBodyCount;
 	// Bound stack scratch size and prevent integer overflow in allocator sizes.
 	if ( count > 100000 || world->stack.entryCount + 6 > B3_MAX_STACK_ENTRIES )
 	{
 		return false;
 	}
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 	// Reject obvious non - axial worlds before allocating scratch arrays.
 	for ( int i = 0; i < count; i++ )
 	{
@@ -338,21 +446,26 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 			return false;
 		}
 	}
+#endif
 
 	b3AxialWorkspace* work = b3StackAlloc( &world->stack, sizeof( b3AxialWorkspace ), "axial workspace" );
 	memset( work, 0, sizeof( *work ) );
 	b3AxialNode* nodes = work->nodes = b3StackAlloc( &world->stack, count * sizeof( b3AxialNode ), "axial nodes" );
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 	memset( nodes, 0, count * sizeof( b3AxialNode ) );
+#endif
 	int* order = work->order = b3StackAlloc( &world->stack, count * sizeof( int ), "axial order" );
 	work->shifts = b3StackAlloc( &world->stack, count * sizeof( double ), "axial shifts" );
 	work->pools = b3StackAlloc( &world->stack, count * sizeof( b3AxialPool ), "axial pools" );
 	work->starts = b3StackAlloc( &world->stack, (count + 1 )*sizeof( int ), "axial columns" );
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 	for ( int i = 0; i < count; i++ )
 	{
 		nodes[i].prev = -1;
 		nodes[i].next = -1;
 		nodes[i].mass = 1 / ctx->sims[i].invMass;
 	}
+#endif
 	b3Vec3 floorHalf;
 	b3BodySim* floor = ctx->staticSims;
 	const b3HullData* cached = NULL;
@@ -368,6 +481,14 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 	for ( int i = 0; i < count; i++ )
 	{
 		b3BodySim* sim = ctx->sims + i;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        if ( !b3AxialBodyEligible( ctx, i ) ) goto fail;
+        nodes[i].prev = -1;
+        nodes[i].next = -1;
+        nodes[i].mass = 1 / sim->invMass;
+        nodes[i].total = 0;
+        nodes[i].contact = NULL;
+#endif
 		b3Vec3 half;
 		if ( !b3AxialBoxEligible( world, sim, &half, &cached ) )
 		{
@@ -457,6 +578,7 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 			}
 		}
 	}
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 	for ( int i = 0; i < count; i++ )
 	{
 		b3AxialNode* n = nodes + i;
@@ -468,6 +590,7 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 			goto fail;
 		}
 	}
+#endif
 	// Match active manifolds to analytic constraints. Speculative pairs that
 	// have not yet entered the broadphase are still solved by their swept gap.
 	for ( int c = 0; c < B3_GRAPH_COLOR_COUNT; c++ )
@@ -536,6 +659,33 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 			nodes[upper].contact = co;
 		}
 	}
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    int offset = 0;
+    for ( int c = 0; c < columnCount; ++c )
+    {
+        int i = columns[c].head;
+        work->starts[work->rootCount++] = offset;
+        double correctionBound = 0;
+        double top = floorTop;
+        for ( int j = i; j >= 0; j = nodes[j].next )
+        {
+            b3AxialNode* n = nodes + j;
+            double bottom = ctx->sims[j].center.y - n->halfHeight;
+            n->separation = (float)( bottom - top );
+            if ( !isfinite( n->separation ) || n->separation < -B3_LINEAR_SLOP )
+                goto fail;
+            top = ctx->sims[j].center.y + n->halfHeight;
+            order[offset++] = j;
+            if ( n->separation < 0 )
+            {
+                float biasRate = n->prev < 0 ? ctx->staticSoftness.biasRate : ctx->contactSoftness.biasRate;
+                correctionBound += b3MinFloat( -n->separation * biasRate, ctx->world->contactSpeed );
+            }
+        }
+        if ( correctionBound > 0.25f * ctx->maxLinearVelocity )
+            goto fail;
+    }
+#else
 	int offset = 0;
 	for ( int i = 0; i < count; i++ )
 	{
@@ -556,6 +706,7 @@ static bool b3TryAxialSolve( b3StepContext* ctx )
 			goto fail;
 		}
 	}
+#endif
 	work->starts[work->rootCount] = offset;
 	if ( offset != count )
 	{
