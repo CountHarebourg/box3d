@@ -243,6 +243,14 @@ class Run:
                     failures.append([name, metric, "ratio <= 1.0", ratio])
 
     def execute(self):
+        # RC is CMake's Windows resource-compiler override, not an exit code.
+        # An older Run.bat used RC=1; ignore numeric values inherited from
+        # that launcher or another script, without touching real RC paths.
+        rc_override = os.environ.get("RC", "").strip()
+        if rc_override.isdecimal():
+            del os.environ["RC"]
+            self.report["ignored_numeric_rc_environment"] = rc_override
+            print("Ignoring invalid numeric RC environment value: " + rc_override, flush=True)
         cmake = find_cmake()
         git = shutil.which("git")
         if git:
