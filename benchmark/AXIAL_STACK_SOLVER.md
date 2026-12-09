@@ -322,3 +322,48 @@ was not reproducible and compact performance was consistently worse,
 the solver change was rejected. Only the new analytic free-motion
 force/damping check and the fallback diagnostic are retained. No timing
 or accuracy gates have been relaxed.
+
+### Rejected general-contact experiments
+
+The native wide normal solver performs sequential projected Gauss-Seidel
+updates for each contact point, with a compliant push stage and a hard
+relaxation stage. The general-contact instability is not fixed by simply
+removing compliance: that trial was unstable. Reversing the relax color
+order produced a 51.68 m peak drift and 10.34 m/s upward speed in the
+100-box lateral case. Neither was retained.
+
+A coupled projected trial instead evaluates point impulses from the same
+incoming body velocity and applies their aggregate linear and angular
+impulse. An exact local quadratic line search bounds the step based on
+effective mass and compliance, and preserves nonnegative impulses.
+The bias-stage trial additionally under-relaxes deeper penetration,
+transitioning from full step at one linear slop to 0.6 step at four slops;
+the relax stage uses up to 1.5 times the local minimizer, capped at one
+feasible projected step. These are exploratory parameters, not defaults.
+
+Local GCC Release results for one apparently promising configuration:
+
+| Boxes / scene | Native peak drift (m) | Trial peak drift (m) | Native peak up (m/s) | Trial peak up (m/s) |
+| --- | ---: | ---: | ---: | ---: |
+| 50 / lateral | 0.08893 | 0.04100 | 0.42538 | 0.31024 |
+| 100 / lateral | 3.12221 | 0.21656 | 2.52022 | 2.0711 |
+| 100 / offset | 2.82310 | 0.0403 | 2.46799 | 1.8024 |
+| 125 / lateral (holdout) | 80.0917 | 190.2419 | 10.7016 | 12.8838 |
+| 125 / offset (holdout) | 65.0359 | 5.6243 | 11.1428 | 3.0467 |
+
+The six initial lateral/offset cases passed the unchanged accuracy
+tolerances but the unseen heights did not. At 125 boxes in scene 3 the
+trial also caused one escaped body, versus zero in native. It therefore
+fails the safety gate despite large gains at 100 boxes.
+
+Five alternating timing pairs measured trial/native median ratios of
+1.079 for 800-body lateral and 1.048 for 3200-body lateral (median of
+paired ratios). The trial is also rejected on performance. No engine
+solver source was modified or accepted in this round. The existing axial
+solver remains unchanged. Raw results and the parameter/holdout sweeps
+are recorded in `general_contact_trial_results.json`.
+
+Use the optional `--extended` flag on `compare_stack_stability.py` when
+evaluating a general-contact replacement. This preserves all original
+cases and thresholds and adds 23 accuracy cases at additional heights
+and offsets, plus four timing cases for lateral and offset stacks.

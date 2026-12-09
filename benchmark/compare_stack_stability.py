@@ -21,6 +21,8 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--extended", action="store_true",
+                        help="add independent lateral/offset accuracy and timing holdouts")
     parser.add_argument("--output", type=Path, default=Path("stack-comparison.json"))
     args = parser.parse_args()
     if args.repeats < 3:
@@ -30,6 +32,15 @@ def main():
     accuracy_cases = [(h, 1, 1, s) for h in (10, 50, 100) for s in range(4)]
     accuracy_cases += [(50, 8, 4, s) for s in (0, 1, 2)]
     timing_cases = [(50, g, w, s) for g, w in ((4, 1), (8, 4)) for s in (0, 1, 2)]
+    if args.extended:
+        # Do not tune against only the original heights. Tall holdouts expose
+        # solver changes that look good at 50/100 boxes but collapse at 125.
+        accuracy_cases += [(h, 1, 1, s)
+                           for h in (20, 25, 35, 60, 75, 90, 110, 125, 150)
+                           for s in (3, 5)]
+        accuracy_cases += [(h, 1, 1, 5) for h in (10, 50, 100)]
+        accuracy_cases += [(50, 8, 4, s) for s in (3, 5)]
+        timing_cases += [(50, g, w, s) for g, w in ((4, 1), (8, 4)) for s in (3, 5)]
     # Units: metres, degrees, metres/second, body counts.
     tolerances = {
         "final_drift": 0.001, "peak_drift": 0.001, "final_tilt": 0.05,
@@ -38,7 +49,7 @@ def main():
         "late_up": 0.001, "final_speed": 0.001, "tipped": 0,
         "escaped": 0, "peak_tipped": 0, "peak_escaped": 0,
     }
-    result = {"accuracy": [], "timing": [], "failures": []}
+    result = {"extended": args.extended, "accuracy": [], "timing": [], "failures": []}
     for case in accuracy_cases:
         a, b = run(baseline, case, False), run(candidate, case, False)
         result["accuracy"].append({"case": case, "baseline": a, "candidate": b})
