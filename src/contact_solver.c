@@ -861,6 +861,21 @@ void b3StoreImpulses_Overflow( b3StepContext* context )
 
 void b3PrepareContacts_Convex( b3SolverBlock block, b3StepContext* context )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3PrepareContacts_ConvexW8Support( block, context );
+            return;
+        }
+#endif
+        b3PrepareContacts_ConvexW4Support( block, context );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -874,6 +889,21 @@ void b3PrepareContacts_Convex( b3SolverBlock block, b3StepContext* context )
 
 void b3WarmStartContacts_Convex( b3SolverBlock block, b3StepContext* context )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3WarmStartContacts_ConvexW8Support( block, context );
+            return;
+        }
+#endif
+        b3WarmStartContacts_ConvexW4Support( block, context );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -887,6 +917,21 @@ void b3WarmStartContacts_Convex( b3SolverBlock block, b3StepContext* context )
 
 void b3PushContacts_Convex( b3SolverBlock block, b3StepContext* context )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3PushContacts_ConvexW8Support( block, context );
+            return;
+        }
+#endif
+        b3PushContacts_ConvexW4Support( block, context );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -900,6 +945,21 @@ void b3PushContacts_Convex( b3SolverBlock block, b3StepContext* context )
 
 void b3SolveContacts_Convex( b3SolverBlock block, b3StepContext* context )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3SolveContacts_ConvexW8Support( block, context );
+            return;
+        }
+#endif
+        b3SolveContacts_ConvexW4Support( block, context );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -913,6 +973,21 @@ void b3SolveContacts_Convex( b3SolverBlock block, b3StepContext* context )
 
 void b3ApplyRestitution_Convex( b3SolverBlock block, b3StepContext* context )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3ApplyRestitution_ConvexW8Support( block, context );
+            return;
+        }
+#endif
+        b3ApplyRestitution_ConvexW4Support( block, context );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -926,6 +1001,21 @@ void b3ApplyRestitution_Convex( b3SolverBlock block, b3StepContext* context )
 
 void b3StoreImpulses_Convex( b3SolverBlock block, b3StepContext* context, int workerIndex )
 {
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( context->useSupportWide )
+    {
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+        if ( context->world->simdWidth == 8 )
+        {
+            b3StoreImpulses_ConvexW8Support( block, context, workerIndex );
+            return;
+        }
+#endif
+        b3StoreImpulses_ConvexW4Support( block, context, workerIndex );
+        return;
+    }
+#endif
+
 #if defined( B3_SIMD_HAS_WIDTH_8 )
 	if ( context->world->simdWidth == 8 )
 	{
@@ -1056,3 +1146,15 @@ int b3GetWideMeshManifoldByteCount( int simdWidth )
 
 	return b3GetWideMeshManifoldByteCountW4();
 }
+
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+int b3GetSupportWideContactConstraintByteCount( int simdWidth )
+{
+#if defined( B3_SIMD_HAS_WIDTH_8 )
+    if ( simdWidth == 8 ) return b3GetWideContactConstraintByteCountW8Support();
+#else
+    B3_UNUSED( simdWidth );
+#endif
+    return b3GetWideContactConstraintByteCountW4Support();
+}
+#endif

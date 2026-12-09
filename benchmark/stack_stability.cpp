@@ -113,7 +113,7 @@ bool Parse( int argc, char** argv, Config& c )
 		else if ( std::strcmp( key, "--steps" ) == 0 ) { target = &c.steps; }
 		else if ( std::strcmp( key, "--hz" ) == 0 ) { target = &c.hz; hi = 1000; }
 		else if ( std::strcmp( key, "--sub" ) == 0 ) { target = &c.subSteps; hi = 64; }
-		else if ( std::strcmp( key, "--scene" ) == 0 ) { target = &c.scene; lo = 0; hi = 5; }
+		else if ( std::strcmp( key, "--scene" ) == 0 ) { target = &c.scene; lo = 0; hi = 6; }
 		if ( target == nullptr || ++i >= argc )
 		{
 			return false;
@@ -136,7 +136,7 @@ int main( int argc, char** argv )
 	if ( !Parse( argc, argv, c ) )
 	{
 		std::fprintf( stderr, "Usage: stack_stability [--height N] [--grid N] [--workers N] [--steps N] "
-			"[--hz N] [--sub N] [--scene 0..5] [--timing] [--sleep] [--profile]\n" );
+			"[--hz N] [--sub N] [--scene 0..6] [--timing] [--sleep] [--profile]\n" );
 		return 2;
 	}
 	b3WorldDef wd = b3DefaultWorldDef();
@@ -149,6 +149,15 @@ int main( int argc, char** argv )
 	b3ShapeDef sd = b3DefaultShapeDef();
 	auto floorHull = b3MakeBoxHull( 100, 1, 100 );
 	b3CreateHullShape( ground, &sd, &floorHull.base );
+    // An extra static body deliberately rejects both experimental paths.
+    // It is outside the region of motion and does not change the workload.
+    if ( c.scene == 6 )
+    {
+        bd.position = { 0, -1000, 0 };
+        b3BodyId extra = b3CreateBody( world, &bd );
+        auto extraHull = b3MakeCubeHull( 0.5f );
+        b3CreateHullShape( extra, &sd, &extraHull.base );
+    }
 
 	bd = b3DefaultBodyDef();
 	bd.type = b3_dynamicBody;
@@ -165,7 +174,7 @@ int main( int argc, char** argv )
 				float y = c.scene == 1 || c.scene >= 3 ? 0.5f + i : c.scene == 2 ? 2.5f + i : 2.5f + 2 * i;
 				bd.position = { -8.0f + 2.0f * j, y, -8.0f + 2.0f * k };
 				// A small alternating offset deliberately rejects the exact axial path.
-				if ( c.scene == 5 && i % 2 != 0 )
+				if ( ( c.scene == 5 || c.scene == 6 ) && i % 2 != 0 )
 				{
 					bd.position.x += 0.002f;
 				}

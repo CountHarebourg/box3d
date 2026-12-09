@@ -1317,6 +1317,13 @@ static b3TaskBatch b3AdvanceStep( b3World* world )
 				b3EnterSensors( world, context );
 				break;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            case b3_stepSupport:
+                b3JoinTreeTask( context );
+                context->phase = b3_stepSolve;
+                b3ContinueSupportSolve( world, context, context->supportSetupTicks );
+                break;
+#endif
 			case b3_stepSolve:
 				b3JoinTreeTask( context );
 				context->phase = b3_stepFinalize;
@@ -1554,6 +1561,9 @@ void b3World_Step( b3WorldId worldId, float timeStep, int subStepCount )
 			}
 			break;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            case b3_stepSupport:
+#endif
 			case b3_stepSolve:
 			{
 				b3TracyCZoneNC( solve_constraints, "Solve Constraints", b3_colorIndigo, true );
@@ -3970,7 +3980,11 @@ void b3World_SetGravity( b3WorldId worldId, b3Vec3 gravity )
 	// Removing or reversing gravity invalidates the exact axial support load.
 	// Do not warm start the general solver with that obsolete load if, for
 	// example, a lateral impulse is applied before the next step.
-	if ( b3LengthSquared( world->gravity ) > 0.0f && b3Dot( world->gravity, gravity ) <= 0.0f )
+	#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    if ( world->gravity.x != gravity.x || world->gravity.y != gravity.y || world->gravity.z != gravity.z )
+#else
+    if ( b3LengthSquared( world->gravity ) > 0.0f && b3Dot( world->gravity, gravity ) <= 0.0f )
+#endif
 	{
 		for ( int i = 0; i < world->contacts.count; ++i )
 		{
@@ -3983,7 +3997,12 @@ void b3World_SetGravity( b3WorldId worldId, b3Vec3 gravity )
 			for ( int j = 0; j < contact->manifoldCount; ++j )
 			{
 				b3Manifold* manifold = contact->manifolds + j;
-				for ( int k = 0; k < manifold->pointCount; ++k )
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                manifold->frictionImpulse = b3Vec3_zero;
+                manifold->twistImpulse = 0.0f;
+                manifold->rollingImpulse = b3Vec3_zero;
+#endif
+                for ( int k = 0; k < manifold->pointCount; ++k )
 				{
 					manifold->points[k].normalImpulse = 0.0f;
 				}

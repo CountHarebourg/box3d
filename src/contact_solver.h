@@ -119,3 +119,21 @@ void b3ApplyRestitution_MeshWideW8( b3SolverBlock block, b3StepContext* context 
 void b3StoreImpulses_MeshWideW8( b3SolverBlock block, b3StepContext* context, int workerIndex );
 int b3GetWideMeshConstraintByteCountW8( void );
 int b3GetWideMeshManifoldByteCountW8( void );
+
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+int b3GetWideContactConstraintByteCountW4Support( void );
+void b3PrepareContacts_ConvexW4Support( b3SolverBlock block, b3StepContext* context );
+void b3WarmStartContacts_ConvexW4Support( b3SolverBlock block, b3StepContext* context );
+void b3PushContacts_ConvexW4Support( b3SolverBlock block, b3StepContext* context );
+void b3SolveContacts_ConvexW4Support( b3SolverBlock block, b3StepContext* context );
+void b3ApplyRestitution_ConvexW4Support( b3SolverBlock block, b3StepContext* context );
+void b3StoreImpulses_ConvexW4Support( b3SolverBlock block, b3StepContext* context, int workerIndex );
+int b3GetWideContactConstraintByteCountW8Support( void );
+void b3PrepareContacts_ConvexW8Support( b3SolverBlock block, b3StepContext* context );
+void b3WarmStartContacts_ConvexW8Support( b3SolverBlock block, b3StepContext* context );
+void b3PushContacts_ConvexW8Support( b3SolverBlock block, b3StepContext* context );
+void b3SolveContacts_ConvexW8Support( b3SolverBlock block, b3StepContext* context );
+void b3ApplyRestitution_ConvexW8Support( b3SolverBlock block, b3StepContext* context );
+void b3StoreImpulses_ConvexW8Support( b3SolverBlock block, b3StepContext* context, int workerIndex );
+int b3GetSupportWideContactConstraintByteCount( int simdWidth );
+#endif

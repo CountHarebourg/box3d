@@ -67,6 +67,19 @@ typedef struct b3JointSim b3JointSim;
 typedef struct b3Manifold b3Manifold;
 typedef struct b3ManifoldConstraint b3ManifoldConstraint;
 typedef struct b3World b3World;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+typedef struct b3Contact b3Contact;
+typedef struct b3SupportNode
+{
+    int lower, upper;
+    b3Contact* contact;
+    float ref[4];
+    bool invalid, exact, stick;
+    float first[4], steady[4];
+    b3Vec3 firstT, steadyT;
+    float firstTwist, steadyTwist;
+} b3SupportNode;
+#endif
 
 typedef enum b3StepPhase
 {
@@ -79,6 +92,9 @@ typedef enum b3StepPhase
 	b3_stepFinalize,
 	b3_stepBullets,
 	b3_stepSensors,
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    b3_stepSupport,
+#endif
 } b3StepPhase;
 
 typedef struct b3StepTask
@@ -332,8 +348,19 @@ typedef struct b3StepContext
 #ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
 	struct b3AxialWorkspace* axialWorkspace;
 #endif
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    b3SupportNode* supportNodes;
+    int* supportContactIds;
+    int supportRootCount;
+    bool allSupportExact;
+    bool useSupportWide;
+    uint64_t supportSetupTicks;
+#endif
 } b3StepContext;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+void b3ContinueSupportSolve( b3World* world, b3StepContext* stepContext, uint64_t setupTicks );
+#endif
 bool b3BeginSolve( b3World* world, b3StepContext* stepContext );
 void b3BeginFinalize( b3World* world, b3StepContext* stepContext );
 void b3BeginBullets( b3World* world, b3StepContext* stepContext );

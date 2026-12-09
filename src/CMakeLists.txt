@@ -20,6 +20,8 @@ set(BOX3D_SOURCE_FILES
 	constraint_graph.c
 	constraint_graph.h
 	contact_solver_wide.inl
+	support_chain_solver.inl
+	support_chain_wrench.inl
 	contact_solver.c
 	contact_solver.h
 	contact.c
@@ -177,6 +179,10 @@ target_compile_definitions(box3d PRIVATE ${BOX3D_SIMD_DEFINITIONS})
 if (BOX3D_EXPERIMENTAL_AXIAL_STACKS)
 	target_compile_definitions(box3d PRIVATE BOX3D_EXPERIMENTAL_AXIAL_STACKS)
 endif()
+if (BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
+    target_sources(box3d PRIVATE support_wide4.c support_wide8.c)
+    target_compile_definitions(box3d PRIVATE BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
+endif()
 target_compile_options(box3d PRIVATE ${BOX3D_SIMD_OPTIONS})
 
 if (BOX3D_DOUBLE_PRECISION)
@@ -216,7 +222,7 @@ if (MSVC)
 	endif()
 
 	if (NOT BOX3D_DISABLE_SIMD AND NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_ARCHITECTURE_ID MATCHES "^(x64|X86)$")
-		set_source_files_properties(wide8.c PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+		set_source_files_properties(wide8.c support_wide8.c PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
 	endif()
 
 elseif (MINGW)

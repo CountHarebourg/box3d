@@ -367,3 +367,117 @@ Use the optional `--extended` flag on `compare_stack_stability.py` when
 evaluating a general-contact replacement. This preserves all original
 cases and thresholds and adds 23 accuracy cases at additional heights
 and offsets, plus four timing cases for lateral and offset stacks.
+
+## Experimental support-chain extension
+
+`BOX3D_EXPERIMENTAL_SUPPORT_CHAINS=ON` (requires
+`BOX3D_EXPERIMENTAL_AXIAL_STACKS=ON`) is a separate, opt-in research
+configuration. Both options default to OFF. The existing exact axial
+path remains the first choice when its original admission succeeds.
+
+The new path discovers independent, nonbranching support chains from
+the constraint graph. The current scope is a single rectangular static
+floor, awake dynamic single-box bodies, four-point nearly vertical
+contact patches, downward vertical gravity, and default filtering and
+material callbacks. Joints, mesh contacts, side or multiple supports,
+unsupported shapes/materials, and invalid endpoints reject a chain.
+This is not an articulated-body or arbitrary pile solver.
+
+For each admitted chain:
+
+1. A centered and motionless touching column balances its gravity load
+   directly. In a stationary offset column the normal pressure
+   distribution also balances the moments from the mass above.
+2. A slow-moving chain can stick only if its contact patches can provide
+   both the first-substep stopping wrench and the steady load wrench.
+   The solver checks nonnegative point normal impulses, the Coulomb
+   tangent bound, the separate twist bound and small contact gaps.
+   The contact shell permits up to one overlap slop of separation
+   (0.5 mm in default metre units) and one linear slop of penetration.
+   This is a tolerance-based discrete contact approximation; it does
+   not reposition bodies or guarantee exact nonpenetration.
+3. If sticking is infeasible but the support pressure is valid, the
+   ordinary SIMD push/relax solver runs on the moving chain. In the
+   compliant push stage, half of the predicted static normal load is
+   used as the reference: the softness term acts on
+   `normalImpulse - 0.5 * predictedSupportImpulse` instead of the
+   entire accumulated impulse. Unilateral projection remains in place.
+   This is a heuristic to reduce the large compression wave from
+   compliance in tall stacks, not an exact general-contact solve.
+4. Unsupported chains remain in the native solver. Independent
+   equilibrium chains need no iterative contact or integration stages.
+   Large worlds evaluate compact chain roots with the existing task
+   scheduler. The graph itself is not modified; only the per-step
+   convex-contact work list is filtered. Ordinary wide kernels and
+   scratch layouts are separate from the pressure-predicting kernels.
+
+The support cache stores normal, tangent and twist impulses; any gravity
+vector change invalidates those impulses. Contact geometry and topology
+are rechecked each step. No time-step history or previous admission is
+assumed valid. The focused public-API checks cover unloading and reversal,
+upward release, zero-friction sliding and repeated lateral disturbances.
+
+### Reproduction
+
+On Windows, pull the research branch and run the existing root
+`Run.bat`. It builds native (both options OFF) and the experimental
+candidate (both ON), runs engine and focused tests, and runs the
+unchanged strict extended accuracy and performance thresholds. It also
+tests scene 6 (an otherwise identical offset stack with an extra static
+body outside the simulation) to force both experimental paths to reject
+the world. Numeric fallback state is required to match native exactly.
+The old scene 5 is intentionally an admitted offset workload and is
+included in the strict extended comparison instead. The runner still
+prints the path of the result ZIP under `Experiments/_output/AXIAL`.
+
+The optional feature should remain disabled in production pending
+Windows results and broader real-world validation. In particular,
+ragdolls, arbitrary piles, contacts with callbacks, sleeping/waking
+chains and jointed objects have not been certified by this experiment.
+
+### Local Release validation (GCC 14.2, Linux x86-64)
+
+The final implementation passed the 38-case extended accuracy gate and
+all 30 performance metrics (five alternating pairs per workload). The
+engine's full Release test suite, axial checks and new support-chain
+checks passed. The assertion/validation/UBSan build also passed the
+focused checks and short 800-/3200-body fallback and lateral runs.
+
+| Lateral stack height | Native final drift (m) | Candidate final drift (m) | Native peak up (m/s) | Candidate peak up (m/s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 0.080945 | 0.000753 | 0.425383 | 0 |
+| 100 | 3.122210 | 0.002026 | 2.520215 | 0.010171 |
+| 125 | 80.091541 | 0.002362 | 10.701607 | 0.016444 |
+| 150 | 171.197954 | 0.085260 | 12.505933 | 2.628323 |
+
+At 125 boxes native had 107 tipped bodies, versus zero in the candidate.
+The candidate had zero late speed through 125 boxes in these lateral
+cases. At 150 boxes the candidate avoided collapse (native 134 tipped
+and 3 escaped; candidate zero) but still moved and jumped measurably.
+The original gate is relative to native, not a guarantee of zero motion.
+
+| Workload | 800 bodies, median paired ratio | 3200 bodies, median paired ratio |
+| --- | ---: | ---: |
+| Falling | 0.369 | 0.643 |
+| Touching | 0.406 | 0.603 |
+| Compact | 0.394 | 0.666 |
+| Lateral | 0.531 | 0.785 |
+| Offset lateral | 0.541 | 0.855 |
+
+Ratios are candidate/native; lower is faster. All unrestricted six
+primary and four extended workload ratios for median, mean and p95
+are below 1.0. The initial 360-frame impact holdouts also pass.
+However the unsupported scene 6, although numerically identical to
+native, produced unrestricted ratios of 0.991/1.007/0.977 (800 bodies)
+and 1.062/1.040/1.044 (3200 bodies). A predeclared balanced retest
+(12 pairs each, fixed CPU affinity) produced 0.998/0.996/0.985 and
+1.004/1.001/0.990 respectively. Thus the large fallback differs by
+fractions of a percent under controlled conditions, but it still
+does **not** pass the literal strict no-regression gate. Do not claim
+universal no-regression or enable this option by default. Windows
+measurements are still needed.
+
+See `support_chain_results.json` for raw accuracy results, individual
+timing samples, unrestricted and balanced retests, and status. The
+Windows runner uses a balanced 12-pair fallback comparison without
+changing the ratio threshold.

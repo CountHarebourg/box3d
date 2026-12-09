@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build and compare the native and experimental axial Box3D Release solvers.
+"""Build and compare the native and experimental support-chain Box3D Release solvers.
 
 Run through Run.bat. No third-party Python packages are required.
-The experimental compile option is intentionally hardcoded, not a CLI choice.
+The support-chain and axial compile options are intentionally hardcoded.
 """
 import datetime as dt
 import hashlib
@@ -124,7 +124,7 @@ class Run:
     def build_variant(self, cmake, name, experimental):
         build = self.build / name
         option = "ON" if experimental else "OFF"
-        info = {"experimental_axial_stacks": option, "build_directory": str(build)}
+        info = {"experimental_axial_stacks": option, "experimental_support_chains": option, "build_directory": str(build)}
         self.report["builds"][name] = info
         # Fresh directories avoid stale CMake or incremental-build artifacts.
         # CMake chooses the installed Visual Studio generator (2022/2026, etc.).
@@ -138,6 +138,7 @@ class Run:
             "-DBOX3D_SANITIZE=OFF", "-DBOX3D_COMPILE_WARNING_AS_ERROR=OFF",
             "-DBOX3D_DISABLE_SIMD=OFF", "-DBOX3D_DOUBLE_PRECISION=OFF",
             "-DBOX3D_EXPERIMENTAL_AXIAL_STACKS=" + option,
+            "-DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=" + option,
         ]
         info["configure_exit"] = self.run(name + "_configure", configure, 600, ROOT)
         cache = build / "CMakeCache.txt"
@@ -148,7 +149,7 @@ class Run:
             return None
         targets = ["stack_stability", "test"]
         if experimental:
-            targets.append("axial_stack_checks")
+            targets.extend(("axial_stack_checks", "support_chain_checks"))
         info["build_exit"] = self.run(
             name + "_build", [cmake, "--build", build, "--config", "Release",
                               "--target", *targets, "--parallel", JOBS], 1800, ROOT)
@@ -177,7 +178,7 @@ class Run:
 
     def holdouts(self, native, axial):
         for name, exe in (("native", native), ("axial", axial)):
-            for scene in (4, 5):
+            for scene in (4, 5, 6):
                 key = name + "_scene" + str(scene)
                 try:
                     self.report["holdouts"][key] = self.bench(
@@ -187,8 +188,8 @@ class Run:
                     self.error(str(exc))
         # Separately time non-axial fallback and the initial impact window.
         cases = [
-            ("fallback_800", 50, 4, 1, 5, 1200),
-            ("fallback_3200", 50, 8, 4, 5, 1200),
+            ("fallback_800", 50, 4, 1, 6, 1200),
+            ("fallback_3200", 50, 8, 4, 6, 1200),
             ("impact_800", 50, 4, 1, 0, 360),
             ("impact_3200", 50, 8, 4, 0, 360),
         ]
@@ -200,7 +201,9 @@ class Run:
             record = {"samples": samples}
             self.report["holdouts"][label] = record
             try:
-                for i in range(REPEATS):
+                # Even sample count balances which executable runs first.
+                repeats = 12 if label.startswith("fallback_") else REPEATS
+                for i in range(repeats):
                     order = [("native", native), ("axial", axial)]
                     if i % 2:
                         order.reverse()
@@ -243,12 +246,12 @@ class Run:
             ):
                 if abs(unloaded[metric] - expected) > tolerance:
                     failures.append(["scene4", metric, expected, unloaded[metric]])
-        a = self.report["holdouts"].get("native_scene5")
-        b = self.report["holdouts"].get("axial_scene5")
+        a = self.report["holdouts"].get("native_scene6")
+        b = self.report["holdouts"].get("axial_scene6")
         if a and b:
             for metric, value in a.items():
                 if not metric.endswith("_us") and b[metric] != value:
-                    failures.append(["scene5_fallback_state", metric, value, b[metric]])
+                    failures.append(["scene6_fallback_state", metric, value, b[metric]])
         for name, data in self.report["holdouts"].items():
             for metric, ratio in data.get("ratios_axial_over_native", {}).items():
                 if ratio > 1.0:
@@ -282,7 +285,7 @@ class Run:
             # Keep unit-test recording scratch files outside the report directory.
             work = self.build / name / "test-work"
             work.mkdir()
-            for target in ("test", "axial_stack_checks"):
+            for target in ("test", "axial_stack_checks", "support_chain_checks"):
                 if target not in exes:
                     continue
                 key = name + "_" + target
@@ -298,7 +301,7 @@ class Run:
         comparison = self.out / "stack_comparison.json"
         rc = self.run("compare_stack_stability",
                       [sys.executable, ROOT / "benchmark" / "compare_stack_stability.py",
-                       native, axial, "--repeats", REPEATS, "--output", comparison], 2400)
+                       native, axial, "--repeats", REPEATS, "--extended", "--output", comparison], 2400)
         if comparison.is_file():
             data = json.loads(comparison.read_text(encoding="utf-8"))
             self.report["comparison"] = {"returncode": rc, "passed": data["passed"],
@@ -323,15 +326,15 @@ class Run:
             status = "REVIEW REQUIRED"
         self.report["status"] = status
         write_json(self.out / "report.json", self.report)
-        lines = ["Box3D axial solver test", "Status: " + status,
-                 "Native: EXPERIMENTAL_AXIAL_STACKS=OFF",
-                 "Candidate: EXPERIMENTAL_AXIAL_STACKS=ON",
+        lines = ["Box3D support-chain solver test", "Status: " + status,
+                 "Native: EXPERIMENTAL_AXIAL_STACKS=OFF, EXPERIMENTAL_SUPPORT_CHAINS=OFF",
+                 "Candidate: EXPERIMENTAL_AXIAL_STACKS=ON, EXPERIMENTAL_SUPPORT_CHAINS=ON",
                  "Build: Release, SIMD enabled, heavy validation disabled",
                  "Timing ratios: axial/native (below 1.0 is faster)", ""]
         for key, rc in self.report["tests"].items():
             lines.append(f"{key}: {'PASS' if rc == 0 else 'FAIL'} ({rc})")
         if comp:
-            lines += ["", f"Original strict gate: {'PASS' if comp['passed'] else 'NOT ACCEPTED'}",
+            lines += ["", f"Extended strict gate: {'PASS' if comp['passed'] else 'NOT ACCEPTED'}",
                       f"Failed metrics: {len(comp['failures'])}"]
             for x in comp["timing_ratios"]:
                 lines.append(f"{x['case']}: {x['ratios']}")
@@ -345,9 +348,8 @@ class Run:
         lines += ["", f"Additional failed checks: {len(self.report['holdout_failures'])}"]
         for failure in self.report["holdout_failures"]:
             lines.append(str(failure))
-        lines += ["", "The experimental solver is not production-ready. Lateral-perturbation",
-                  "gate failures are expected on the current branch; send the ZIP even if",
-                  "the status is REVIEW REQUIRED or ERROR.", "", *self.report["errors"]]
+        lines += ["", "The support-chain solver is opt-in and remains experimental.",
+                  "Send the ZIP even if the status is REVIEW REQUIRED or ERROR.", "", *self.report["errors"]]
         (self.out / "SUMMARY.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         # Only logs and measurements, never source, binaries, or the build tree.
         with zipfile.ZipFile(self.archive, "w", zipfile.ZIP_DEFLATED) as z:
@@ -361,7 +363,7 @@ class Run:
 
 def main():
     run = Run()
-    print("Box3D axial experimental test runner")
+    print("Box3D support-chain experimental test runner")
     print("Results: " + str(run.out), flush=True)
     try:
         run.execute()

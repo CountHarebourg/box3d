@@ -56,7 +56,11 @@ static void b3Pause( void )
 #endif
 
 // Integrate velocities, apply damping, and gyroscopic torque
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+B3_FORCE_INLINE void b3IntegrateVelocitiesImpl( b3SolverBlock block, b3StepContext* context, bool skipExact )
+#else
 static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* context )
+#endif
 {
 	b3TracyCZoneNC( integrate_velocity, "IntVel", b3_colorDeepPink, true );
 
@@ -68,8 +72,14 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 	b3Vec3 gravity = context->world->gravity;
 	float h = context->h;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	b3SupportNode* support = context->supportNodes;
+#endif
 	for ( int i = block.startIndex; i < block.startIndex + block.count; ++i )
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		if ( skipExact && support[i].exact ) continue;
+#endif
 		b3BodySim* sim = sims + i;
 		b3BodyState* state = states + i;
 
@@ -163,7 +173,21 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 	b3TracyCZoneEnd( integrate_velocity );
 }
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* context )
+{
+    if ( context->supportNodes )
+        b3IntegrateVelocitiesImpl( block, context, true );
+    else
+        b3IntegrateVelocitiesImpl( block, context, false );
+}
+#endif
+
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+B3_FORCE_INLINE void b3IntegratePositionsImpl( b3SolverBlock block, b3StepContext* context, bool skipExact )
+#else
 static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* context )
+#endif
 {
 	b3TracyCZoneNC( integrate_positions, "IntPos", b3_colorDarkSeaGreen, true );
 
@@ -176,8 +200,14 @@ static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* contex
 	float maxLinearSpeedSquared = maxLinearSpeed * maxLinearSpeed;
 	float maxAngularSpeedSquared = maxAngularSpeed * maxAngularSpeed;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	b3SupportNode* support = context->supportNodes;
+#endif
 	for ( int i = block.startIndex; i < block.startIndex + block.count; ++i )
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		if ( skipExact && support[i].exact ) continue;
+#endif
 		b3BodyState* state = states + i;
 
 		b3Vec3 v = state->linearVelocity;
@@ -208,8 +238,22 @@ static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* contex
 	b3TracyCZoneEnd( integrate_positions );
 }
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* context )
+{
+    if ( context->supportNodes )
+        b3IntegratePositionsImpl( block, context, true );
+    else
+        b3IntegratePositionsImpl( block, context, false );
+}
+#endif
+
 #ifdef BOX3D_EXPERIMENTAL_AXIAL_STACKS
 #include "axial_stack_solver.inl"
+#endif
+
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+#include "support_chain_solver.inl"
 #endif
 
 static void b3PrepareJointsTask( b3SolverBlock block, b3StepContext* context )
@@ -1435,7 +1479,9 @@ static void b3BulletBodyTask( int startIndex, int endIndex, int workerIndex, voi
 // Solve with graph coloring
 bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 {
-	int simdShift = world->simdWidth == 8 ? 3 : 2;
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    int simdShift = world->simdWidth == 8 ? 3 : 2;
+#endif
 
 	// Only count steps that advance the simulation
 	world->stepIndex += 1;
@@ -1459,7 +1505,9 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		stepContext->bulletBodies = b3StackAlloc( &world->stack, awakeBodyCount * sizeof( int ), "bullet bodies" );
 
 		b3ConstraintGraph* graph = &world->constraintGraph;
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 		b3GraphColor* colors = graph->colors;
+#endif
 
 		stepContext->sims = awakeSet->bodySims.data;
 		stepContext->staticSims = b3GetSolverSet( world, b3_staticSet )->bodySims.data;
@@ -1494,11 +1542,106 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		}
 #endif
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        stepContext->supportNodes = b3BuildSupportChains( stepContext );
+        if(stepContext->supportNodes)
+        {
+            int rootCount = stepContext->supportRootCount;
+            if(world->workerCount>1 && awakeBodyCount>=512 && rootCount>1)
+            {
+                stepContext->phase = b3_stepSupport;
+                stepContext->supportSetupTicks = setupTicks;
+                b3TracyCZoneEnd(solver_setup);
+                b3StageParallelFor(world,b3_taskSolver,b3EvaluateSupportChainsTask,rootCount,2,stepContext);
+                return true;
+            }
+            b3EvaluateSupportChainsTask(0,rootCount,0,stepContext);
+        }
+        b3TracyCZoneEnd(solver_setup);
+        b3ContinueSupportSolve(world,stepContext,setupTicks);
+    }
+    return true;
+}
+
+void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t setupTicks)
+{
+    int simdShift=world->simdWidth==8?3:2;
+    int awakeBodyCount=stepContext->awakeBodyCount;
+    b3ConstraintGraph* graph=&world->constraintGraph;
+    b3GraphColor* colors=graph->colors;
+    {
+        b3TracyCZoneNC(solver_setup,"Solver Setup",b3_colorDarkOrange,true);
+        b3SupportNode* support = stepContext->supportNodes;
+        bool anyExact=false,allExact=support!=NULL;
+        if ( support )
+        {
+            for ( int i = 0; i < awakeBodyCount; ++i )
+            {
+                anyExact |= support[i].exact;
+                allExact &= support[i].exact;
+                stepContext->useSupportWide |= !support[i].exact && !support[i].invalid && support[i].contact != NULL;
+            }
+        }
+        // No admitted chains: restore the ordinary integration and SIMD paths.
+        if ( support && !anyExact && !stepContext->useSupportWide )
+        {
+            b3StackFree( &world->stack, support );
+            stepContext->supportNodes = NULL;
+        }
+        stepContext->allSupportExact = allExact;
+        if(allExact)
+        {
+            b3Array_Resize(world->bodyMoveEvents,awakeBodyCount);
+            world->profile.solverSetup=b3GetMillisecondsAndReset(&setupTicks);
+            b3TracyCZoneEnd(solver_setup);
+            stepContext->constraintTicks=b3GetTicks();
+            for(int i=0;i<world->workerCount;++i)
+            {
+                b3TaskContext* taskContext=b3Array_Get(world->taskContexts,i);
+                b3SetBitCountAndClear(&taskContext->jointStateBitSet,b3GetIdCapacity(&world->jointIdPool));
+                b3SetBitCountAndClear(&taskContext->hitEventBitSet,b3GetIdCapacity(&world->contactIdPool));
+                taskContext->hasHitEvents=false;
+            }
+            if(world->splitIslandId!=B3_NULL_INDEX)b3AddTask(stepContext,b3_taskIslandSplit,&b3SplitIslandTask,world);
+            return;
+        }
+        int nativeCounts[B3_GRAPH_COLOR_COUNT];
+        int* nativeIds[B3_GRAPH_COLOR_COUNT];
+        int total=0;
+        for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)total+=colors[k].convexContacts.count;
+        int* filtered=anyExact?b3StackAlloc(&world->stack,total*sizeof(int),"filtered convex contacts"):NULL;
+        stepContext->supportContactIds = filtered;
+        int offset=0;
+        for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)
+        {
+            b3GraphColor* color=colors+k;
+            nativeCounts[k]=color->convexContacts.count;
+            nativeIds[k]=color->convexContacts.data;
+            if(!filtered)continue;
+            nativeCounts[k]=0; nativeIds[k]=filtered+offset;
+            for(int j=0;j<color->convexContacts.count;++j)
+            {
+                int id=color->convexContacts.data[j];
+                b3Contact* co=world->contacts.data+id;
+                int upper = co->manifoldCount == 1 ? b3DecodeAwakeIndex(co->manifolds[0].normal.y>0?co->encodedBodySimB:co->encodedBodySimA) : -1;
+                if(upper>=0 && support[upper].exact && support[upper].contact==co)
+                {
+                    continue;
+                }
+                filtered[offset++]=id;nativeCounts[k]++;
+            }
+        }
+
+#endif
 		// count contacts, joints, and colors
 		int activeColorCount = 0;
 		for ( int i = 0; i < B3_GRAPH_COLOR_COUNT - 1; ++i )
 		{
-			int perColorContactCount = colors[i].convexContacts.count + colors[i].contacts.count;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            int perColorContactCount = nativeCounts[i] + colors[i].contacts.count;
+#else
+            int perColorContactCount = colors[i].convexContacts.count + colors[i].contacts.count;
+#endif
 			int perColorJointCount = colors[i].jointSims.count;
 			int occupancyCount = perColorContactCount + perColorJointCount;
 			activeColorCount += occupancyCount > 0 ? 1 : 0;
@@ -1540,7 +1683,11 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		for ( int i = 0; i < B3_GRAPH_COLOR_COUNT - 1; ++i )
 		{
 			b3GraphColor* color = colors + i;
-			int colorConvexContactCount = color->convexContacts.count;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+            int colorConvexContactCount = nativeCounts[i];
+#else
+            int colorConvexContactCount = color->convexContacts.count;
+#endif
 			int colorMeshContactCount = color->contacts.count;
 			int colorJointCount = color->jointSims.count;
 
@@ -1583,7 +1730,12 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 		b3BlockDim meshPrepareDim = b3ComputeBlockCount( meshGroupCount, minContactsPerBlock, maxBlockCount );
 		b3BlockDim jointPrepareDim = b3ComputeBlockCount( jointCount, minJointsPerBlock, maxBlockCount );
 
-		int wideContactByteCount = b3GetWideContactConstraintByteCount( world->simdWidth );
+		#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        int wideContactByteCount = stepContext->useSupportWide ?
+            b3GetSupportWideContactConstraintByteCount( world->simdWidth ) : b3GetWideContactConstraintByteCount( world->simdWidth );
+#else
+        int wideContactByteCount = b3GetWideContactConstraintByteCount( world->simdWidth );
+#endif
 		void* wideConstraints = b3StackAlloc( &world->stack, wideContactCount * wideContactByteCount, "wide contacts" );
 
 		int* meshLaneOrder = b3StackAlloc( &world->stack, meshContactCount * sizeof( int ), "mesh lane order" );
@@ -1699,12 +1851,20 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 			for ( int i = 0; i < activeColorCount; ++i )
 			{
 				int j = activeColorIndices[i];
-				b3GraphColor* color = colors + j;
+                b3GraphColor* color = colors + j;
 
-				int colorConvexContactCount = color->convexContacts.count;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                int colorConvexContactCount = nativeCounts[j];
+#else
+                int colorConvexContactCount = color->convexContacts.count;
+#endif
 				widePrepareSpans[i].start = wideBase;
 				widePrepareSpans[i].count = colorConvexContactCount;
-				widePrepareSpans[i].contacts = color->convexContacts.data;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+                widePrepareSpans[i].contacts = nativeIds[j];
+#else
+                widePrepareSpans[i].contacts = color->convexContacts.data;
+#endif
 
 				if ( colorConvexContactCount == 0 )
 				{
@@ -1909,8 +2069,9 @@ bool b3BeginSolve( b3World* world, b3StepContext* stepContext )
 			b3AddTask( stepContext, b3_taskSolver, &b3SolverTask, workerContext );
 		}
 	}
-
-	return true;
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    return true;
+#endif
 }
 
 void b3BeginFinalize( b3World* world, b3StepContext* stepContext )
@@ -1949,6 +2110,14 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 		b3FreeAxialWorkspace( world, stepContext->axialWorkspace );
 		stepContext->axialWorkspace = NULL;
 	}
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+    else if ( stepContext->allSupportExact )
+    {
+        b3StackFree(&world->stack,stepContext->supportNodes);
+        stepContext->supportNodes = NULL;
+        stepContext->allSupportExact = false;
+    }
+#endif
 	else
 #endif
 	{
@@ -1967,6 +2136,10 @@ void b3BeginBullets( b3World* world, b3StepContext* stepContext )
 		b3StackFree( &world->stack, stepContext->wideMeshManifoldStarts );
 		b3StackFree( &world->stack, stepContext->meshLaneOrder );
 		b3StackFree( &world->stack, stepContext->wideConstraints );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+        if ( stepContext->supportContactIds ) b3StackFree( &world->stack, stepContext->supportContactIds );
+        if ( stepContext->supportNodes ) b3StackFree( &world->stack, stepContext->supportNodes );
+#endif
 
 		stepContext->graphBlocks = NULL;
 		stepContext->jointBlocks = NULL;
