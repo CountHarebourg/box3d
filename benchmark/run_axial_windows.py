@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Build and compare the native and experimental axial Box3D Release solvers.
+
+Run through Run.bat. No third-party Python packages are required.
+The experimental compile option is intentionally hardcoded, not a CLI choice.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import traceback
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+REPEATS = 5
+JOBS = min(8, os.cpu_count() or 1)
+METRICS = ("median_us", "mean_us", "p95_us")
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def cache_info(path):
+    prefixes = (
+        "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE:", "CMAKE_C_COMPILER:",
+        "CMAKE_CXX_COMPILER:", "CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS",
+        "CMAKE_MAKE_PROGRAM:", "BOX3D_", "BUILD_SHARED_LIBS:",
+    )
+    return [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.startswith(prefixes)]
+
+
+def find_cmake():
+    cmake = shutil.which("cmake")
+    if cmake or os.name != "nt":
+        return cmake
+    # A double-clicked batch file may not inherit the Visual Studio
+    # Developer Prompt PATH, even when CMake is installed with VS.
+    program_files = os.environ.get("ProgramFiles")
+    if program_files:
+        standalone = Path(program_files) / "CMake" / "bin" / "cmake.exe"
+        if standalone.is_file():
+            return str(standalone)
+    program_files_x86 = os.environ.get("ProgramFiles(x86)")
+    if program_files_x86:
+        vswhere = Path(program_files_x86) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+        if vswhere.is_file():
+            try:
+                found = subprocess.check_output(
+                    [str(vswhere), "-latest", "-products", "*", "-find",
+                     r"Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"],
+                    text=True, timeout=15)
+                for line in found.splitlines():
+                    if Path(line.strip()).is_file():
+                        return line.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return None
+
+
+class Run:
+    def __init__(self):
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        self.out = ROOT / "Experiments" / "_output" / "AXIAL" / stamp
+        self.build = ROOT / "build" / "axial-runs" / stamp
+        self.archive = self.out.parent / ("BOX3D_AXIAL_" + stamp + "_SEND_ME.zip")
+        self.out.mkdir(parents=True)
+        self.report = {
+            "started": dt.datetime.now().isoformat(),
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "processor": platform.processor(),
+            "logical_cpus": os.cpu_count(),
+            "python": sys.version,
+            "parallel_build_jobs": JOBS,
+            "paired_repeats": REPEATS,
+            "commands": [],
+            "builds": {},
+            "tests": {},
+            "errors": [],
+            "comparison": None,
+            "holdouts": {},
+            "holdout_failures": [],
+        }
+
+    def run(self, name, args, timeout=300, cwd=None):
+        log = self.out / (name + ".log")
+        argv = [str(a) for a in args]
+        print("  " + name, flush=True)
+        entry = {"name": name, "argv": argv, "cwd": str(cwd or self.out), "log": log.name}
+        self.report["commands"].append(entry)
+        with log.open("wb") as f:
+            try:
+                result = subprocess.run(argv, cwd=str(cwd or self.out),
+                                        stdout=f, stderr=subprocess.STDOUT,
+                                        timeout=timeout, check=False)
+                entry["returncode"] = result.returncode
+                return result.returncode
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                entry["returncode"] = None
+                entry["error"] = str(exc)
+                f.write(("\n" + str(exc) + "\n").encode("utf-8", errors="replace"))
+                return None
+
+    def error(self, message):
+        print("ERROR: " + message, flush=True)
+        self.report["errors"].append(message)
+
+    def build_variant(self, cmake, name, experimental):
+        build = self.build / name
+        option = "ON" if experimental else "OFF"
+        info = {"experimental_axial_stacks": option, "build_directory": str(build)}
+        self.report["builds"][name] = info
+        # Fresh directories avoid stale CMake or incremental-build artifacts.
+        # CMake chooses the installed Visual Studio generator (2022/2026, etc.).
+        configure = [
+            cmake, "-S", ROOT, "-B", build,
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DBOX3D_SAMPLES=OFF", "-DBOX3D_BENCHMARKS=ON",
+            "-DBOX3D_UNIT_TESTS=ON", "-DBOX3D_DOCS=OFF",
+            "-DBOX3D_VALIDATE=OFF", "-DBOX3D_PROFILE=OFF",
+            "-DBOX3D_SANITIZE=OFF", "-DBOX3D_COMPILE_WARNING_AS_ERROR=OFF",
+            "-DBOX3D_DISABLE_SIMD=OFF", "-DBOX3D_DOUBLE_PRECISION=OFF",
+            "-DBOX3D_EXPERIMENTAL_AXIAL_STACKS=" + option,
+        ]
+        info["configure_exit"] = self.run(name + "_configure", configure, 600, ROOT)
+        cache = build / "CMakeCache.txt"
+        if cache.is_file():
+            info["cache"] = cache_info(cache)
+        if info["configure_exit"] != 0:
+            self.error(name + " configuration failed; see " + name + "_configure.log")
+            return None
+        targets = ["stack_stability", "test"]
+        if experimental:
+            targets.append("axial_stack_checks")
+        info["build_exit"] = self.run(
+            name + "_build", [cmake, "--build", build, "--config", "Release",
+                              "--target", *targets, "--parallel", JOBS], 1800, ROOT)
+        if info["build_exit"] != 0:
+            self.error(name + " build failed; see " + name + "_build.log")
+            return None
+        exes = {}
+        suffix = ".exe" if os.name == "nt" else ""
+        for target in targets:
+            paths = [build / "bin" / "Release" / (target + suffix),
+                     build / "bin" / (target + suffix)]
+            exe = next((p for p in paths if p.is_file()), None)
+            if exe is None:
+                self.error(name + ": could not find Release executable " + target)
+                return None
+            exes[target] = exe
+        info["executables"] = {k: {"path": str(v), "sha256": digest(v)}
+                               for k, v in exes.items()}
+        return exes
+
+    def bench(self, exe, name, args):
+        rc = self.run(name, [exe, *args], timeout=300)
+        if rc != 0:
+            raise RuntimeError(name + " failed, see " + name + ".log")
+        return json.loads((self.out / (name + ".log")).read_text(encoding="utf-8"))
+
+    def holdouts(self, native, axial):
+        for name, exe in (("native", native), ("axial", axial)):
+            for scene in (4, 5):
+                key = name + "_scene" + str(scene)
+                try:
+                    self.report["holdouts"][key] = self.bench(
+                        exe, key, ["--height", "100" if scene == 4 else "50",
+                                   "--scene", str(scene)])
+                except Exception as exc:
+                    self.error(str(exc))
+        # Separately time non-axial fallback and the initial impact window.
+        cases = [
+            ("fallback_800", 50, 4, 1, 5, 1200),
+            ("fallback_3200", 50, 8, 4, 5, 1200),
+            ("impact_800", 50, 4, 1, 0, 360),
+            ("impact_3200", 50, 8, 4, 0, 360),
+        ]
+        for label, height, grid, workers, scene, frames in cases:
+            args = ["--height", str(height), "--grid", str(grid),
+                    "--workers", str(workers), "--scene", str(scene),
+                    "--steps", str(frames), "--timing"]
+            samples = []
+            record = {"samples": samples}
+            self.report["holdouts"][label] = record
+            try:
+                for i in range(REPEATS):
+                    order = [("native", native), ("axial", axial)]
+                    if i % 2:
+                        order.reverse()
+                    sample = {}
+                    for mode, exe in order:
+                        sample[mode] = self.bench(exe, f"{label}_{i + 1}_{mode}", args)
+                    samples.append(sample)
+                record["ratios_axial_over_native"] = {
+                    m: statistics.median(s["axial"][m] / s["native"][m] for s in samples)
+                    for m in METRICS
+                }
+            except Exception as exc:
+                self.error(str(exc))
+
+        # The unloaded top box intentionally travels 0.9 m. Treating all
+        # lateral drift as an error would reward suppression of its impulse.
+        failures = self.report["holdout_failures"]
+        unloaded = self.report["holdouts"].get("axial_scene4")
+        if unloaded:
+            for metric, expected, tolerance in (
+                ("final_drift", 0.9, 0.001),
+                ("final_speed", 0.05, 0.001),
+                ("peak_up", 0.0, 0.001),
+                ("peak_tilt", 0.0, 0.05),
+                ("sat_adjacent", 0.0, 0.001),
+                ("peak_tipped", 0, 0),
+                ("peak_escaped", 0, 0),
+            ):
+                if abs(unloaded[metric] - expected) > tolerance:
+                    failures.append(["scene4", metric, expected, unloaded[metric]])
+        a = self.report["holdouts"].get("native_scene5")
+        b = self.report["holdouts"].get("axial_scene5")
+        if a and b:
+            for metric, value in a.items():
+                if not metric.endswith("_us") and b[metric] != value:
+                    failures.append(["scene5_fallback_state", metric, value, b[metric]])
+        for name, data in self.report["holdouts"].items():
+            for metric, ratio in data.get("ratios_axial_over_native", {}).items():
+                if ratio > 1.0:
+                    failures.append([name, metric, "ratio <= 1.0", ratio])
+
+    def execute(self):
+        cmake = find_cmake()
+        git = shutil.which("git")
+        if git:
+            self.run("git_revision", [git, "-C", ROOT, "rev-parse", "HEAD"])
+            self.run("git_status", [git, "-C", ROOT, "status", "--short"])
+        if not cmake:
+            self.error("CMake was not found on PATH. Install CMake and Visual Studio C++ tools.")
+            return
+        self.run("cmake_version", [cmake, "--version"])
+        print("\nBuilding native and experimental Release binaries...", flush=True)
+        variants = {name: self.build_variant(cmake, name, enabled)
+                    for name, enabled in (("native", False), ("axial", True))}
+        print("\nRunning focused and engine tests...", flush=True)
+        for name, exes in variants.items():
+            if exes is None:
+                continue
+            # Keep unit-test recording scratch files outside the report directory.
+            work = self.build / name / "test-work"
+            work.mkdir()
+            for target in ("test", "axial_stack_checks"):
+                if target not in exes:
+                    continue
+                key = name + "_" + target
+                rc = self.run(key, [exes[target]], 600, work)
+                self.report["tests"][key] = rc
+                if rc != 0:
+                    self.error(key + " failed; see " + key + ".log")
+        if not all(variants.values()):
+            return
+        native = variants["native"]["stack_stability"]
+        axial = variants["axial"]["stack_stability"]
+        print("\nRunning paired stability/performance comparison (this can take several minutes)...", flush=True)
+        comparison = self.out / "stack_comparison.json"
+        rc = self.run("compare_stack_stability",
+                      [sys.executable, ROOT / "benchmark" / "compare_stack_stability.py",
+                       native, axial, "--repeats", REPEATS, "--output", comparison], 2400)
+        if comparison.is_file():
+            data = json.loads(comparison.read_text(encoding="utf-8"))
+            self.report["comparison"] = {"returncode": rc, "passed": data["passed"],
+                                         "failures": data["failures"],
+                                         "timing_ratios": [{"case": x["case"], "ratios": x["ratios"]}
+                                                           for x in data["timing"]]}
+            if rc not in (0, 1):
+                self.error("Comparison exited unexpectedly: " + str(rc))
+        else:
+            self.error("Comparison did not produce a report; see compare_stack_stability.log")
+        print("\nRunning unloading, fallback and impact holdouts...", flush=True)
+        self.holdouts(native, axial)
+
+    def finish(self):
+        self.report["finished"] = dt.datetime.now().isoformat()
+        comp = self.report["comparison"]
+        if self.report["errors"] or comp is None:
+            status = "ERROR"
+        elif comp["passed"] and not self.report["holdout_failures"]:
+            status = "PASS"
+        else:
+            status = "REVIEW REQUIRED"
+        self.report["status"] = status
+        write_json(self.out / "report.json", self.report)
+        lines = ["Box3D axial solver test", "Status: " + status,
+                 "Native: EXPERIMENTAL_AXIAL_STACKS=OFF",
+                 "Candidate: EXPERIMENTAL_AXIAL_STACKS=ON",
+                 "Build: Release, SIMD enabled, heavy validation disabled",
+                 "Timing ratios: axial/native (below 1.0 is faster)", ""]
+        for key, rc in self.report["tests"].items():
+            lines.append(f"{key}: {'PASS' if rc == 0 else 'FAIL'} ({rc})")
+        if comp:
+            lines += ["", f"Original strict gate: {'PASS' if comp['passed'] else 'NOT ACCEPTED'}",
+                      f"Failed metrics: {len(comp['failures'])}"]
+            for x in comp["timing_ratios"]:
+                lines.append(f"{x['case']}: {x['ratios']}")
+        lines += ["", "Additional workloads:"]
+        for key, data in self.report["holdouts"].items():
+            if "ratios_axial_over_native" in data:
+                lines.append(f"{key}: {data['ratios_axial_over_native']}")
+            elif "peak_up" in data:
+                lines.append(f"{key}: drift={data['final_drift']:.6g} m, "
+                             f"peak_up={data['peak_up']:.6g} m/s, tilt={data['peak_tilt']:.6g} deg")
+        lines += ["", f"Additional failed checks: {len(self.report['holdout_failures'])}"]
+        for failure in self.report["holdout_failures"]:
+            lines.append(str(failure))
+        lines += ["", "The experimental solver is not production-ready. Lateral-perturbation",
+                  "gate failures are expected on the current branch; send the ZIP even if",
+                  "the status is REVIEW REQUIRED or ERROR.", "", *self.report["errors"]]
+        (self.out / "SUMMARY.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        # Only logs and measurements, never source, binaries, or the build tree.
+        with zipfile.ZipFile(self.archive, "w", zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(self.out.iterdir()):
+                if path.is_file():
+                    z.write(path, path.name)
+        print("\n" + "\n".join(lines), flush=True)
+        print("\nSEND THIS ZIP: " + str(self.archive), flush=True)
+        return {"PASS": 0, "REVIEW REQUIRED": 1, "ERROR": 2}[status]
+
+
+def main():
+    run = Run()
+    print("Box3D axial experimental test runner")
+    print("Results: " + str(run.out), flush=True)
+    try:
+        run.execute()
+    except Exception:
+        run.error("Unexpected runner failure; see runner_exception.log")
+        (run.out / "runner_exception.log").write_text(traceback.format_exc(), encoding="utf-8")
+    except KeyboardInterrupt:
+        run.error("Run interrupted by user; partial results are included.")
+    return run.finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

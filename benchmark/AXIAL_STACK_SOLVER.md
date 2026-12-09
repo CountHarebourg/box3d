@@ -47,9 +47,9 @@ cmake -S . -B build-axial -DCMAKE_BUILD_TYPE=Release \
   -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=ON
 cmake --build build-axial --config Release --target stack_stability axial_stack_checks
 
-./build-axial/benchmark/axial_stack_checks
+./build-axial/bin/axial_stack_checks
 python benchmark/compare_stack_stability.py \
-  ./build-base/benchmark/stack_stability ./build-axial/benchmark/stack_stability \
+  ./build-base/bin/stack_stability ./build-axial/bin/stack_stability \
   --repeats 5 --output comparison.json
 ```
 
@@ -142,8 +142,8 @@ introducing another store. The default-off compilation excludes all changes.
 Reproduce the test with either build:
 
 ```sh
-./build-axial/benchmark/stack_stability --height 100 --scene 4
-./build-axial/benchmark/axial_stack_checks
+./build-axial/bin/stack_stability --height 100 --scene 4
+./build-axial/bin/axial_stack_checks
 ```
 
 100 touching unit boxes, 1200 frames, gravity removed at frame 120 alongside
@@ -202,3 +202,21 @@ the preceding experiment (near the observed timing variation); it is
 not a strict no-regression proof for the opt-in build. The default-off
 implementation is unchanged. Raw runs, including both references and
 the new unloading holdout, are in `axial_gravity_handoff_results.json`.
+
+## Windows one-click test
+
+From the repository root, double-click `Run.bat` (or run it in a terminal).
+It uses CMake and installed Visual Studio C++ tools, and Python 3.8 or newer.
+It builds fresh **Release** native and experimental libraries, with
+`BOX3D_EXPERIMENTAL_AXIAL_STACKS=ON` hardcoded for the experimental build,
+then runs unit tests, focused checks, the original strict comparator and
+unloading, non-axial fallback and impact timing holdouts. Five alternating
+paired repeats are used. Close other CPU-heavy programs before running.
+
+Look for the printed `SEND THIS ZIP:` path under
+`Experiments/_output/AXIAL/`. Send that ZIP even if a build fails or the
+strict comparison returns nonzero. It contains logs and raw JSON, including
+the compiler/cache configuration, executable hashes, timings and failed
+metrics. No source or binaries are included. Review-required results are
+expected for current lateral-perturbation holdouts. Run `Run.bat --no-pause`
+if invoking the runner from automation.

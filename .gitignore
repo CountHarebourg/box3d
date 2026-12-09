@@ -13,3 +13,6 @@ CMakeUserPresets.json
 .fetchcontent-cache/
 *.b3rec
 *.zip
+
+# Local axial benchmark reports
+/Experiments/_output/AXIAL/
