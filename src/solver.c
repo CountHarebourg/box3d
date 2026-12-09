@@ -1619,30 +1619,33 @@ void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t s
         }
         int nativeCounts[B3_GRAPH_COLOR_COUNT];
         int* nativeIds[B3_GRAPH_COLOR_COUNT];
-        int total=0;
-        for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)total+=colors[k].convexContacts.count;
-        int* filtered=anyExact?b3StackAlloc(&world->stack,total*sizeof(int),"filtered convex contacts"):NULL;
-        stepContext->supportContactIds = filtered;
-        int offset=0;
-        for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)
+        int* filtered = NULL;
+        // Native fallback needs neither a contact copy nor a color-count
+        // prepass. Build the filtered spans only for a mixed solved island.
+        if ( anyExact )
         {
-            b3GraphColor* color=colors+k;
-            nativeCounts[k]=color->convexContacts.count;
-            nativeIds[k]=color->convexContacts.data;
-            if(!filtered)continue;
-            nativeCounts[k]=0; nativeIds[k]=filtered+offset;
-            for(int j=0;j<color->convexContacts.count;++j)
+            int total = 0;
+            for ( int k = 0; k < B3_GRAPH_COLOR_COUNT; ++k )
+                total += colors[k].convexContacts.count;
+            filtered = b3StackAlloc( &world->stack, total * sizeof(int), "filtered convex contacts" );
+            int offset = 0;
+            for ( int k = 0; k < B3_GRAPH_COLOR_COUNT; ++k )
             {
-                int id=color->convexContacts.data[j];
-                b3Contact* co=world->contacts.data+id;
-                int upper = co->manifoldCount == 1 ? b3DecodeAwakeIndex(co->manifolds[0].normal.y>0?co->encodedBodySimB:co->encodedBodySimA) : -1;
-                if(upper>=0 && support[upper].exact && support[upper].contact==co)
+                b3GraphColor* color = colors + k;
+                nativeCounts[k] = 0;
+                nativeIds[k] = filtered + offset;
+                for ( int j = 0; j < color->convexContacts.count; ++j )
                 {
-                    continue;
+                    int id = color->convexContacts.data[j];
+                    b3Contact* co = world->contacts.data + id;
+                    int upper = co->manifoldCount == 1 ? b3DecodeAwakeIndex(co->manifolds[0].normal.y > 0 ? co->encodedBodySimB : co->encodedBodySimA) : -1;
+                    if ( upper >= 0 && support[upper].exact && support[upper].contact == co ) continue;
+                    filtered[offset++] = id;
+                    ++nativeCounts[k];
                 }
-                filtered[offset++]=id;nativeCounts[k]++;
             }
         }
+        stepContext->supportContactIds = filtered;
 
 #endif
 		// count contacts, joints, and colors
@@ -1650,7 +1653,7 @@ void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t s
 		for ( int i = 0; i < B3_GRAPH_COLOR_COUNT - 1; ++i )
 		{
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
-            int perColorContactCount = nativeCounts[i] + colors[i].contacts.count;
+            int perColorContactCount = (filtered ? nativeCounts[i] : colors[i].convexContacts.count) + colors[i].contacts.count;
 #else
             int perColorContactCount = colors[i].convexContacts.count + colors[i].contacts.count;
 #endif
@@ -1696,7 +1699,7 @@ void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t s
 		{
 			b3GraphColor* color = colors + i;
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
-            int colorConvexContactCount = nativeCounts[i];
+            int colorConvexContactCount = filtered ? nativeCounts[i] : color->convexContacts.count;
 #else
             int colorConvexContactCount = color->convexContacts.count;
 #endif
@@ -1866,14 +1869,14 @@ void b3ContinueSupportSolve(b3World* world,b3StepContext* stepContext,uint64_t s
                 b3GraphColor* color = colors + j;
 
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
-                int colorConvexContactCount = nativeCounts[j];
+                int colorConvexContactCount = filtered ? nativeCounts[j] : color->convexContacts.count;
 #else
                 int colorConvexContactCount = color->convexContacts.count;
 #endif
 				widePrepareSpans[i].start = wideBase;
 				widePrepareSpans[i].count = colorConvexContactCount;
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
-                widePrepareSpans[i].contacts = nativeIds[j];
+                widePrepareSpans[i].contacts = filtered ? nativeIds[j] : color->convexContacts.data;
 #else
                 widePrepareSpans[i].contacts = color->convexContacts.data;
 #endif

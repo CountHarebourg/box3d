@@ -574,3 +574,90 @@ performance blocker. The unrestricted large-impact median was 0.999
 relative to the previous candidate, so the Windows initial-impact
 regression must be remeasured rather than assumed solved. Status:
 **research candidate; not accepted for production**.
+
+## Windows follow-up: contiguous moving-column scratch
+
+The Windows result `BOX3D_AXIAL_20261210-015800-391620_SEND_ME.zip`
+(revision `90fd9d690400a0c05f09276a7e048a552727fbac`) passed the entire
+38-case accuracy and 30-metric performance gate, plus both engine
+and focused suites. The 3,200-body lateral and offset median ratios
+were 0.679 and 0.738, down from 1.019 and 1.032 in the previous
+Windows run. All unsupported-scene accuracy metrics matched native.
+
+The remaining timing misses were 800-body fallback median 1.00099
+and p95 1.00451, and 3200-body initial-impact median 1.02331. The
+large fallback passed all three metrics, as did the 800-body impact.
+The large impact mean and p95 passed at 0.948 and 0.765.
+
+For moving axial columns, gather mass, separation, free/current
+velocity, position delta, force and damping into contiguous scratch
+once per frame. Run all substeps on this scratch and scatter the
+final state once. Recover total normal impulses during the top-down
+relaxation writeback rather than doing a separate traversal. The
+order of the PAVA merges, unilateral bounds, correction/relaxation,
+and top-down impulse summation is unchanged. The equilibrium path
+does not touch this additional scratch. It shares the preexisting
+shift allocation, so stack-allocator entry count is unchanged.
+For the native fallback, construct filtered contact spans only when
+some support chains really are solved; otherwise use the original
+color contact counts and IDs directly.
+
+The first paired large-impact comparison of packed scratch alone
+against the previous candidate gave a median ratio of 0.926 over six
+alternating repetitions. All accuracy and timing thresholds remain
+unchanged; the experimental options remain OFF by default.
+
+### Local validation (GCC 14.2, Linux x86-64)
+
+The full 38-case accuracy and 30-metric performance gate passed.
+Every reported non-timing accuracy metric was identical to the
+previous locally tested revision in all 38 cases (including tall
+and disturbed stacks). Native fallback accuracy was identical too.
+
+| Workload | 800 bodies median ratio | 3200 bodies median ratio |
+| --- | ---: | ---: |
+| Falling | 0.360 | 0.634 |
+| Touching | 0.386 | 0.668 |
+| Compact | 0.380 | 0.597 |
+| Lateral | 0.414 | 0.617 |
+| Offset lateral | 0.440 | 0.684 |
+
+Fixed-affinity independent timing (12 alternating fallback pairs,
+six balanced native/previous/candidate permutations for other scenes):
+
+| Workload | Candidate/native median / mean / p95 | Candidate/previous median |
+| --- | --- | ---: |
+| 800-body unsupported | 0.986 / 0.979 / 0.965 | — |
+| 3200-body unsupported | 1.000 / 1.003 / 1.011 | — |
+| 800-body initial impact | 0.458 / 0.504 / 0.501 | 0.961 |
+| 3200-body initial impact | 0.667 / 0.723 / 0.690 | 0.897 |
+| 3200-body lateral | 0.657 / 0.658 / 0.632 | 1.002 |
+| 3200-body offset lateral | 0.702 / 0.691 / 0.631 | 0.986 |
+
+The large impact is now 10.3% faster in median and 10.2% faster in
+mean than the previous locally tested candidate. This gives margin
+against the outstanding Windows 2.33% impact miss, but does not
+prove it resolved on Windows. The fixed-affinity large unsupported
+holdout still missed mean and p95 by 0.27% and 1.12% respectively;
+keep all samples and do not claim a universal strict pass.
+
+Unrestricted scheduling (same balanced orders):
+
+| Workload | Median | Mean | p95 |
+| --- | ---: | ---: | ---: |
+| 800-body unsupported | 0.994 | 0.981 | 0.948 |
+| 3200-body unsupported | 1.033 | 1.034 | 1.037 |
+| 3200-body initial impact | 0.648 | 0.686 | 0.658 |
+
+The unrestricted large-impact median was 0.910 relative to the
+previous candidate. Both local small-fallback comparisons now pass.
+The large Linux fallback remains unaccepted (while the last Windows
+run passed); retain the exact same strict gate for the next run.
+
+Full Release engine tests, both focused suites, assertion/validation
+and UBSan focused checks, and short 3200-body debug runs of scenes
+0/3/5/6 passed. Native-only and axial-only GCC Release solver
+executable .text sections are byte-identical to before the change.
+All raw accuracy and timing samples are in
+`axial_packed_motion_results.json`. Status: research candidate,
+not accepted for production until platform holdouts pass.
