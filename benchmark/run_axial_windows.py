@@ -7,6 +7,7 @@ The support-chain and axial compile options are intentionally hardcoded.
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -25,6 +26,27 @@ FALLBACK_CONTROL_REPEATS = 12
 GENERAL_REPEATS = 8
 JOBS = min(8, os.cpu_count() or 1)
 METRICS = ("median_us", "mean_us", "p95_us")
+GENERAL_METRICS = ("total_ms", "median_us", "p95_us", "median_all_us", "p95_all_us")
+GENERAL_FRAMES = {"convex_pile": 500, "large_pyramid": 200, "joint_grid": 100}
+
+
+def general_profile(text, scene):
+    # benchmark/main.c writes raw numeric rows with no header. Preserve
+    # the historical post-first-frame gate and add an all-frame gate.
+    rows = [tuple(map(float, line.split())) for line in text.splitlines() if line.strip()]
+    if len(rows) != GENERAL_FRAMES[scene]:
+        raise ValueError(f"{scene}: expected {GENERAL_FRAMES[scene]} frame timings, got {len(rows)}")
+    if any(len(row) != 7 or any(not math.isfinite(v) or v < 0 for v in row) for row in rows):
+        raise ValueError(f"{scene}: invalid frame timing row")
+    metrics = {"frame_count": len(rows), "first_frame_us": rows[0][0] * 1000.0}
+    for suffix, frames in (("", rows[1:]), ("_all", rows)):
+        timings = sorted(row[0] * 1000.0 for row in frames)
+        metrics[f"median{suffix}_us"] = statistics.median(timings)
+        metrics[f"p95{suffix}_us"] = timings[max(0, int(0.95 * len(timings)) - 1)]
+    metrics["phase_total_ms"] = dict(zip(
+        ("step", "pairs", "collide", "constraints", "transforms", "refit", "sleep"),
+        (math.fsum(column) for column in zip(*rows))))
+    return metrics
 
 
 def write_json(path, data):
@@ -304,18 +326,13 @@ class Run:
             raise RuntimeError(key + ": missing runtime")
         data = work / (scene + "_t4.dat")
         shutil.copyfile(data, self.out / (key + ".dat"))
-        timings = sorted(float(line.split()[0]) * 1000
-                         for line in data.read_text(encoding="utf-8").splitlines()[1:]
-                         if line.strip())
-        if not timings:
-            raise RuntimeError(key + ": missing frame timings")
-        return {"total_ms": float(match.group(1)), "median_us": statistics.median(timings),
-                "p95_us": timings[max(0, int(0.95 * len(timings)) - 1)]}
+        metrics = general_profile(data.read_text(encoding="utf-8"), scene)
+        return {"total_ms": float(match.group(1)), **metrics}
 
     def general_holdouts(self, native, axial):
         # These scenes are independent of the original stack benchmark.
         # Keep the same strict gate, and save the complete frame traces.
-        metrics = ("total_ms", "median_us", "p95_us")
+        metrics = GENERAL_METRICS
         for scene in ("convex_pile", "large_pyramid", "joint_grid"):
             label = "general_" + scene
             samples = []
@@ -342,7 +359,7 @@ class Run:
     def general_native_control(self, native):
         # Independent A/A timing controls for the two contact-heavy scenes.
         # They are diagnostic only: no failed candidate/native metric is waived.
-        metrics = ("total_ms", "median_us", "p95_us")
+        metrics = GENERAL_METRICS
         controls = self.report["general_native_control"] = {}
         for scene in ("convex_pile", "large_pyramid"):
             samples = []

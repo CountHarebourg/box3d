@@ -78,3 +78,44 @@ passes versus native, but is worse than current on all three convex
 metrics. Therefore all three changes are rejected, not merged. No new
 solver code is accepted, no production defaults changed, and the full
 Windows zero-regression gate remains unsatisfied.
+
+## General fallback and admission follow-up
+
+The next GCC Release campaign screened 19 further experimental variants:
+serial small-stage cutoffs (2/3/4), wider contact blocks (8/16), relative
+pose reuse, zero-force gravity shortcut, conditional tree refit, branchless
+moved-sibling collection, two combinations of the latter, static task partitions,
+collision claim sizes (16/64), claim hints, and three conservative admission
+prechecks based on the shared hull database and island topology. All variants
+were compiled and timed sequentially on CPUs 0–3 with four workers.
+
+None met every strict general-workload metric. In particular, static collision
+partitioning increased total convex runtime by about 53%: retaining dynamic
+load balancing matters. The hull-database precheck was the closest candidate.
+Combining the five screening pairs and nine independent confirmation pairs,
+without excluding outliers, produced:
+
+| Workload | Variant | Total | Median | P95 | All-frame median | All-frame P95 |
+|---|---|---:|---:|---:|---:|---:|
+| Pyramid | current | 0.981173 | 0.988595 | 1.010480 | 0.988252 | 1.008615 |
+| Pyramid | hull precheck | 0.993701 | 0.992836 | 0.993279 | 0.992094 | 0.994393 |
+| Convex | current | 1.004908 | 1.001892 | 1.012563 | 0.999295 | 1.012563 |
+| Convex | hull precheck | 0.995396 | 0.998106 | 1.000606 | 0.996571 | 1.000606 |
+
+Even though the remaining 0.061% P95 difference is extremely small compared
+with the host's timing variation, the two P95 checks exceed 1.0. No solver
+variant was adopted. Full correctness testing of the rejected trials was not
+used to imply acceptance.
+
+The Windows runner now validates the number and format of every raw profile
+row. The benchmark emits no header; the previous parser omitted frame one.
+Existing post-first-frame timing metrics and their gates are preserved for
+comparability, with additional all-frame median and P95 gates and recorded
+first-frame and summed phase timings. Replaying the already-uploaded Windows
+traces gives all-frame median/P95 of 1.016416/1.069977 (convex),
+0.995665/1.047084 (pyramid), 0.902391/0.850152 (joint grid). The original
+failures remain; no acceptance threshold or sampling rule has been relaxed.
+
+All local timing samples and the Windows replay are recorded in
+`fallback_admission_followup_results.json`. The new profile-reader unit tests
+pass. No production code or build defaults changed.
