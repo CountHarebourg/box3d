@@ -79,3 +79,11 @@ if (BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
     endif()
     target_link_libraries(support_chain_checks PRIVATE box3d)
 endif()
+
+# Compare state fingerprints across native and experimental builds.
+add_executable(joint_state_checks joint_state_checks.cpp)
+set_target_properties(joint_state_checks PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+if (BOX3D_COMPILE_WARNING_AS_ERROR)
+    set_target_properties(joint_state_checks PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+endif()
+target_link_libraries(joint_state_checks PRIVATE box3d)

@@ -154,7 +154,7 @@ class Run:
         if info["configure_exit"] != 0:
             self.error(name + " configuration failed; see " + name + "_configure.log")
             return None
-        targets = ["stack_stability", "test", "benchmark"]
+        targets = ["stack_stability", "test", "benchmark", "joint_state_checks"]
         if experimental:
             targets.extend(("axial_stack_checks", "support_chain_checks"))
         info["build_exit"] = self.run(
@@ -377,6 +377,22 @@ class Run:
                     self.error(key + " failed; see " + key + ".log")
         if not all(variants.values()):
             return
+        print("\nComparing joint-state fingerprints...", flush=True)
+        fingerprints = {}
+        for mode, exes in variants.items():
+            key = mode + "_joint_state_checks"
+            rc = self.run(key, [exes["joint_state_checks"]], 600)
+            if rc != 0:
+                self.error(key + " failed; see " + key + ".log")
+            else:
+                fingerprints[mode] = (self.out / (key + ".log")).read_text(encoding="utf-8").splitlines()
+        if len(fingerprints) == 2:
+            matched = (fingerprints["native"] == fingerprints["axial"]
+                       and len(fingerprints["native"]) == 4)
+            self.report["joint_state_fingerprints"] = fingerprints
+            self.report["tests"]["joint_state_match"] = 0 if matched else 1
+            if not matched:
+                self.error("Native and experimental joint-state fingerprints differ")
         native = variants["native"]["stack_stability"]
         axial = variants["axial"]["stack_stability"]
         print("\nRunning paired stability/performance comparison (this can take several minutes)...", flush=True)

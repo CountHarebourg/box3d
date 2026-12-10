@@ -901,3 +901,84 @@ fully accepted. All three joint-grid trials are preserved rather than
 selecting a favorable run. The new Python runner's real benchmark
 parser and archived frame traces were smoke-tested locally for all
 three general scenes.
+
+## Spherical-joint and zero-torque integration follow-up
+
+The clean Windows report at `0f17dbb` passes all 38 stack accuracy
+cases, 30 stack timing metrics and four test suites. Expanded
+holdouts fail six of the strict timing metrics: fallback-800 p95
+(1.0055), convex-pile median (1.0171), large-pyramid p95 (1.0436),
+and joint-grid runtime/median/p95 (1.0399 / 1.0140 / 1.1389).
+The large pyramid runtime itself is 0.9963. This is not a production
+acceptance.
+
+The joint follow-up avoids work rather than changing constraint
+iterations, removing contacts, clamping velocity or modifying sleep
+policy. Within the experimental build only:
+
+- Spherical joints are dispatched directly in the colored warm-start
+  and solve loops; every other joint uses the existing dispatcher.
+- Static-body state is read from an immutable identity state. Only
+  valid dynamic state indices receive impulse writes.
+- The angular frame calculation runs only for an enabled angular
+  constraint. Angular effective mass and spring softness are
+  computed only when their consumers are enabled.
+- For zero damping and zero applied torque, the original integration
+  reduces to adding the linear force/gravity delta and a zero angular
+  delta. Gyroscopic integration and all later constraint work remain
+  intact. The original general calculation remains for other cases.
+
+A differential executable now fingerprints position, orientation,
+linear/angular velocity and joint force/torque each frame in a
+12-by-12 constrained grid (180 frames, one and four workers).
+The second scenario enables, disables and re-enables spring, motor,
+cone and twist constraints, with nonzero damping and applied torque.
+The Windows runner builds and compares both fingerprints and fails
+if they differ. Native and experimental GCC Release fingerprints
+match exactly in all four cases; do not compare hashes across
+compilers or floating-point configurations.
+
+Eight alternating native/candidate pairs, four workers (total
+runtime / median frame / p95 frame):
+
+| Benchmark | Runtime | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Joint grid | 0.9934 | 0.9861 | 0.9888 |
+| Convex pile | 0.9857 | 0.9902 | 1.0020 |
+| Large pyramid | 0.9878 | 0.9916 | 1.0076 |
+
+The extended stack gate passes all 38 accuracy and 30 timing
+metrics. In the 3200-body falling stack, final drift and peak upward
+velocity remain zero; native values are 5.036 m and 6.038 m/s.
+Eight alternating pairs per independent holdout (median/mean/p95):
+
+| Workload | Median | Mean | p95 |
+| --- | ---: | ---: | ---: |
+| Fallback 800 | 0.9763 | 0.9737 | 0.9716 |
+| Fallback 3200 | 0.9533 | 0.9584 | 0.9540 |
+| Impact 800 | 0.4769 | 0.5413 | 0.5991 |
+| Impact 3200 | 0.6411 | 0.6902 | 0.6758 |
+
+Both complete engine Release suites and both focused suites pass.
+The two focused suites and joint-state checker also pass with
+assertions, heavy validation, and undefined-behavior sanitization.
+The changed C source files compile to identical default-build
+instruction bytes compared with the original default configuration.
+The local build used GCC 14.2 directly, with Release optimization and SIMD enabled,
+and FP contraction disabled; CMake was not available locally.
+
+All measured general runtimes and medians are faster, but two
+general p95 ratios remain above 1.0. The strict performance gate
+continues to count both as failures; no tolerance or favorable-trial
+selection is introduced. This work is retained on the experimental
+research branch for independent Windows confirmation, not enabled
+in the production default. See
+`joint_fallback_followup_results.json` for the original Windows
+results, local screening and final measurement samples.
+
+An eight-pair identical-native control produced convex-pile ratios
+0.9991 / 0.9794 / 1.0071 and pyramid ratios
+0.9976 / 1.0049 / 0.9929. Even identical binaries exceed the
+strict threshold on some metrics. This is useful context for
+sub-percent differences but does not establish equivalence or waive
+the candidate failures. All control samples are retained.

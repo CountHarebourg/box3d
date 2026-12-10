@@ -356,7 +356,11 @@ void b3PrepareSphericalJoint( b3JointSim* base, b3StepContext* context )
 		joint->twistJacobian = twistJacobian;
 	}
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( base->fixedRotation == false && ( joint->enableSpring || joint->enableMotor ) )
+#else
 	if ( base->fixedRotation == false )
+#endif
 	{
 		joint->rotationMass = b3InvertMatrix( invInertiaSum );
 	}
@@ -365,7 +369,14 @@ void b3PrepareSphericalJoint( b3JointSim* base, b3StepContext* context )
 		joint->rotationMass = b3Mat3_zero;
 	}
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( joint->enableSpring )
+	{
+		joint->springSoftness = b3MakeSoft( joint->hertz, joint->dampingRatio, context->h );
+	}
+#else
 	joint->springSoftness = b3MakeSoft( joint->hertz, joint->dampingRatio, context->h );
+#endif
 
 	if ( context->enableWarmStarting == false )
 	{
@@ -395,13 +406,22 @@ void b3WarmStartSphericalJoint( b3JointSim* base, b3StepContext* context )
 	b3Matrix3 iA = base->invIA;
 	b3Matrix3 iB = base->invIB;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	// Read-only identity state for static bodies.
+#else
 	// dummy state for static bodies
 	b3BodyState dummyState = b3_identityBodyState;
+#endif
 
 	b3SphericalJoint* joint = &base->sphericalJoint;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	const b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &b3_identityBodyState : context->states + joint->indexA;
+	const b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &b3_identityBodyState : context->states + joint->indexB;
+#else
 	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
 	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
+#endif
 
 	b3Vec3 vA = stateA->linearVelocity;
 	b3Vec3 wA = stateA->angularVelocity;
@@ -421,16 +441,34 @@ void b3WarmStartSphericalJoint( b3JointSim* base, b3StepContext* context )
 	vB = b3MulAdd( vB, mB, joint->linearImpulse );
 	wB = b3Add( wB, b3MulMV( iB, b3Add( b3Cross( rB, joint->linearImpulse ), angularImpulse ) ) );
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( joint->indexA != B3_NULL_INDEX && ( stateA->flags & b3_dynamicFlag ) )
+#else
 	if ( stateA->flags & b3_dynamicFlag )
+#endif
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		context->states[joint->indexA].linearVelocity = vA;
+		context->states[joint->indexA].angularVelocity = wA;
+#else
 		stateA->linearVelocity = vA;
 		stateA->angularVelocity = wA;
+#endif
 	}
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( joint->indexB != B3_NULL_INDEX && ( stateB->flags & b3_dynamicFlag ) )
+#else
 	if ( stateB->flags & b3_dynamicFlag )
+#endif
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		context->states[joint->indexB].linearVelocity = vB;
+		context->states[joint->indexB].angularVelocity = wB;
+#else
 		stateB->linearVelocity = vB;
 		stateB->angularVelocity = wB;
+#endif
 	}
 }
 
@@ -441,12 +479,21 @@ void b3SolveSphericalJoint( b3JointSim* base, b3StepContext* context, bool useBi
 	b3Matrix3 iA = base->invIA;
 	b3Matrix3 iB = base->invIB;
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	// Read-only identity state for static bodies.
+#else
 	// dummy state for static bodies
 	b3BodyState dummyState = b3_identityBodyState;
+#endif
 
 	b3SphericalJoint* joint = &base->sphericalJoint;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	const b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &b3_identityBodyState : context->states + joint->indexA;
+	const b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &b3_identityBodyState : context->states + joint->indexB;
+#else
 	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
 	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
+#endif
 
 	b3Vec3 vA = stateA->linearVelocity;
 	b3Vec3 wA = stateA->angularVelocity;
@@ -454,14 +501,21 @@ void b3SolveSphericalJoint( b3JointSim* base, b3StepContext* context, bool useBi
 	b3Vec3 wB = stateB->angularVelocity;
 
 	bool fixedRotation = base->fixedRotation;
+#ifndef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
 	b3Quat quatA = b3MulQuat( stateA->deltaRotation, joint->frameA.q );
 	b3Quat quatB = b3MulQuat( stateB->deltaRotation, joint->frameB.q );
 
 	b3Quat relQ = b3InvMulQuat( quatA, quatB );
 
+#endif
 	if ( fixedRotation == false &&
 		 ( joint->enableSpring || joint->enableMotor || joint->enableTwistLimit || joint->enableConeLimit ) )
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		b3Quat quatA = b3MulQuat( stateA->deltaRotation, joint->frameA.q );
+		b3Quat quatB = b3MulQuat( stateB->deltaRotation, joint->frameB.q );
+		b3Quat relQ = b3InvMulQuat( quatA, quatB );
+#endif
 		b3Matrix3 invInertiaSum = b3AddMM( iA, iB );
 		b3Vec3 cdot = b3Sub( wB, wA );
 		b3Vec3 angularImpulse = b3Vec3_zero;
@@ -650,16 +704,34 @@ void b3SolveSphericalJoint( b3JointSim* base, b3StepContext* context, bool useBi
 		wB = b3Add( wB, b3MulMV( iB, b3Cross( rB, impulse ) ) );
 	}
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( joint->indexA != B3_NULL_INDEX && ( stateA->flags & b3_dynamicFlag ) )
+#else
 	if ( stateA->flags & b3_dynamicFlag )
+#endif
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		context->states[joint->indexA].linearVelocity = vA;
+		context->states[joint->indexA].angularVelocity = wA;
+#else
 		stateA->linearVelocity = vA;
 		stateA->angularVelocity = wA;
+#endif
 	}
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	if ( joint->indexB != B3_NULL_INDEX && ( stateB->flags & b3_dynamicFlag ) )
+#else
 	if ( stateB->flags & b3_dynamicFlag )
+#endif
 	{
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		context->states[joint->indexB].linearVelocity = vB;
+		context->states[joint->indexB].angularVelocity = wB;
+#else
 		stateB->linearVelocity = vB;
 		stateB->angularVelocity = wB;
+#endif
 	}
 }
 

@@ -93,6 +93,27 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 		// v2 = exp(-c * dt) * v1
 		// Pade approximation:
 		// v2 = v1 * 1 / (1 + c * dt)
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		// Zero damping and torque: the original damping factors are 1 and
+		// the angular increment is zero. Retain the same linear force/gravity
+		// blend and all gyro integration, locking and downstream constraints.
+		float gravityScale = sim->invMass > 0.0f ? sim->gravityScale : 0.0f;
+		b3Vec3 linearVelocityDelta = b3Blend2( h * sim->invMass, sim->force, h * gravityScale, gravity );
+		if ( sim->linearDamping == 0.0f && sim->angularDamping == 0.0f &&
+			 sim->torque.x == 0.0f && sim->torque.y == 0.0f && sim->torque.z == 0.0f )
+		{
+			v = b3Add( linearVelocityDelta, v );
+			w = b3Add( b3Vec3_zero, w );
+		}
+		else
+		{
+			float linearDamping = 1.0f / ( 1.0f + h * sim->linearDamping );
+			float angularDamping = 1.0f / ( 1.0f + h * sim->angularDamping );
+			v = b3MulAdd( linearVelocityDelta, linearDamping, v );
+			b3Vec3 angularVelocityDelta = b3MulSV( h, b3MulMV( sim->invInertiaWorld, sim->torque ) );
+			w = b3MulAdd( angularVelocityDelta, angularDamping, w );
+		}
+#else
 		float linearDamping = 1.0f / ( 1.0f + h * sim->linearDamping );
 		float angularDamping = 1.0f / ( 1.0f + h * sim->angularDamping );
 
@@ -104,6 +125,7 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 
 		b3Vec3 angularVelocityDelta = b3MulSV( h, b3MulMV( sim->invInertiaWorld, sim->torque ) );
 		w = b3MulAdd( angularVelocityDelta, angularDamping, w );
+#endif
 
 		// Gyroscopic torque by solving this nonlinear equation using Newton-Raphson.
 		// I * (w2 - w1) + h * cross(w2, I * w2) = 0
@@ -304,7 +326,12 @@ static void b3WarmStartJointsTask( b3SolverBlock block, b3StepContext* context )
 	for ( int i = block.startIndex; i < block.startIndex + block.count; ++i )
 	{
 		b3JointSim* joint = joints + i;
-		b3WarmStartJoint( joint, context );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		if ( joint->type == b3_sphericalJoint )
+			b3WarmStartSphericalJoint( joint, context );
+		else
+#endif
+			b3WarmStartJoint( joint, context );
 	}
 
 	b3TracyCZoneEnd( warm_joints );
@@ -324,7 +351,12 @@ static void b3SolveJointsTask( b3SolverBlock block, b3StepContext* context, bool
 	for ( int i = block.startIndex; i < block.startIndex + block.count; ++i )
 	{
 		b3JointSim* joint = joints + i;
-		b3SolveJoint( joint, context, useBias );
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		if ( joint->type == b3_sphericalJoint )
+			b3SolveSphericalJoint( joint, context, useBias );
+		else
+#endif
+			b3SolveJoint( joint, context, useBias );
 
 		if ( useBias && ( joint->forceThreshold < FLT_MAX || joint->torqueThreshold < FLT_MAX ) &&
 			 b3GetBit( jointStateBitSet, joint->jointId ) == false )
