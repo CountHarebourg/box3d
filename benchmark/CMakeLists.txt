@@ -87,3 +87,11 @@ if (BOX3D_COMPILE_WARNING_AS_ERROR)
     set_target_properties(joint_state_checks PROPERTIES COMPILE_WARNING_AS_ERROR ON)
 endif()
 target_link_libraries(joint_state_checks PRIVATE box3d)
+
+# Exact differential body-motion checks for the general contact holdouts.
+add_executable(general_state_checks general_state_checks.c)
+set_target_properties(general_state_checks PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if (BOX3D_COMPILE_WARNING_AS_ERROR)
+    set_target_properties(general_state_checks PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+endif()
+target_link_libraries(general_state_checks PRIVATE box3d shared)

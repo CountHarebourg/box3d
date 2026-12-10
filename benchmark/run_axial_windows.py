@@ -154,7 +154,7 @@ class Run:
         if info["configure_exit"] != 0:
             self.error(name + " configuration failed; see " + name + "_configure.log")
             return None
-        targets = ["stack_stability", "test", "benchmark", "joint_state_checks"]
+        targets = ["stack_stability", "test", "benchmark", "joint_state_checks", "general_state_checks"]
         if experimental:
             targets.extend(("axial_stack_checks", "support_chain_checks"))
         info["build_exit"] = self.run(
@@ -339,6 +339,29 @@ class Run:
             except Exception as exc:
                 self.error(str(exc))
 
+    def general_native_control(self, native):
+        # Independent A/A timing controls for the two contact-heavy scenes.
+        # They are diagnostic only: no failed candidate/native metric is waived.
+        metrics = ("total_ms", "median_us", "p95_us")
+        controls = self.report["general_native_control"] = {}
+        for scene in ("convex_pile", "large_pyramid"):
+            samples = []
+            record = controls[scene] = {"samples": samples}
+            try:
+                for i in range(GENERAL_REPEATS):
+                    modes = ("a", "b") if i % 2 == 0 else ("b", "a")
+                    sample = {}
+                    for mode in modes:
+                        key = f"general_control_{scene}_{i + 1}_{mode}"
+                        sample[mode] = self.general_bench(native, key, scene)
+                    samples.append(sample)
+                record["ratios_b_over_a"] = {
+                    m: statistics.median(s["b"][m] / s["a"][m] for s in samples)
+                    for m in metrics
+                }
+            except Exception as exc:
+                self.error(str(exc))
+
     def execute(self):
         # RC is CMake's Windows resource-compiler override, not an exit code.
         # An older Run.bat used RC=1; ignore numeric values inherited from
@@ -377,22 +400,24 @@ class Run:
                     self.error(key + " failed; see " + key + ".log")
         if not all(variants.values()):
             return
-        print("\nComparing joint-state fingerprints...", flush=True)
-        fingerprints = {}
-        for mode, exes in variants.items():
-            key = mode + "_joint_state_checks"
-            rc = self.run(key, [exes["joint_state_checks"]], 600)
-            if rc != 0:
-                self.error(key + " failed; see " + key + ".log")
-            else:
-                fingerprints[mode] = (self.out / (key + ".log")).read_text(encoding="utf-8").splitlines()
-        if len(fingerprints) == 2:
-            matched = (fingerprints["native"] == fingerprints["axial"]
-                       and len(fingerprints["native"]) == 4)
-            self.report["joint_state_fingerprints"] = fingerprints
-            self.report["tests"]["joint_state_match"] = 0 if matched else 1
-            if not matched:
-                self.error("Native and experimental joint-state fingerprints differ")
+        for kind in ("joint", "general"):
+            target = kind + "_state_checks"
+            print(f"\nComparing {kind}-state fingerprints...", flush=True)
+            fingerprints = {}
+            for mode, exes in variants.items():
+                key = mode + "_" + target
+                rc = self.run(key, [exes[target]], 600)
+                if rc != 0:
+                    self.error(key + " failed; see " + key + ".log")
+                else:
+                    fingerprints[mode] = (self.out / (key + ".log")).read_text(encoding="utf-8").splitlines()
+            if len(fingerprints) == 2:
+                matched = (fingerprints["native"] == fingerprints["axial"]
+                           and len(fingerprints["native"]) == 4)
+                self.report[kind + "_state_fingerprints"] = fingerprints
+                self.report["tests"][kind + "_state_match"] = 0 if matched else 1
+                if not matched:
+                    self.error(f"Native and experimental {kind}-state fingerprints differ")
         native = variants["native"]["stack_stability"]
         axial = variants["axial"]["stack_stability"]
         print("\nRunning paired stability/performance comparison (this can take several minutes)...", flush=True)
@@ -414,6 +439,8 @@ class Run:
         self.holdouts(native, axial)
         print("\nRunning general convex-pile, pyramid and joint-grid holdouts...", flush=True)
         self.general_holdouts(variants["native"]["benchmark"], variants["axial"]["benchmark"])
+        print("\nRunning identical-native contact timing controls (diagnostic only)...", flush=True)
+        self.general_native_control(variants["native"]["benchmark"])
 
     def finish(self):
         self.report["finished"] = dt.datetime.now().isoformat()
@@ -448,6 +475,9 @@ class Run:
         control = self.report.get("fallback_native_control", {})
         if "ratios_b_over_a" in control:
             lines += ["", "Identical-native control (diagnostic only): " + str(control["ratios_b_over_a"])]
+        for scene, data in self.report.get("general_native_control", {}).items():
+            if "ratios_b_over_a" in data:
+                lines += [f"Identical-native {scene} control (diagnostic only): {data['ratios_b_over_a']}"]
         lines += ["", f"Additional failed checks: {len(self.report['holdout_failures'])}"]
         for failure in self.report["holdout_failures"]:
             lines.append(str(failure))

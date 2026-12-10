@@ -982,3 +982,52 @@ An eight-pair identical-native control produced convex-pile ratios
 strict threshold on some metrics. This is useful context for
 sub-percent differences but does not establish equivalence or waive
 the candidate failures. All control samples are retained.
+
+## Windows confirmation of spherical-joint follow-up
+
+The clean Windows result at `db656d5` passes all 38 stability cases,
+all 30 extended stack timing metrics, all 12 fallback/impact timing
+metrics, both engine suites, both focused suites and the joint-state
+comparison. The general joint grid now improves runtime, median and
+p95 by 10.4%, 10.4% and 13.2% respectively. Four general timing
+checks remain above 1.0: convex-pile runtime (1.0099), large-pyramid
+runtime (1.0208), median (1.0028), and p95 (1.0696).
+
+The 3,200-body falling test still reports zero final drift and zero
+upward speed, versus 5.036 m and 6.038 m/s for the native solver.
+The 125-body lateral test reports 2.36 mm final drift and zero tipped
+bodies versus 80.09 m and 101 tipped bodies in native. The 150-body
+offset test reports zero escaped bodies versus one in native.
+
+### General contact optimization screen (not accepted)
+
+Seven experimental variants were screened across the unchanged
+convex-pile and large-pyramid benchmarks: reuse the finalization
+rotation matrix for hull AABBs, diagonal inertia scaling, both,
+skip friction-vector normalization when no SIMD lane needs a clamp,
+combine those changes, reject a single clean overconnected island
+before specialized admission, and combine the latter with AABB reuse.
+
+None passed all general timing metrics. The most promising combined
+island/AABB candidate improved pyramid runtime, median and p95
+(0.9683 / 0.9778 / 0.9740 in eight rotating comparisons), but
+the convex-pile metrics were 1.0063 / 0.9896 / 1.0078. Other
+screens were noisy, including several-fold differences between
+otherwise comparable runs, so the favorable results were not
+selected in isolation.
+
+A differential body-motion check now runs the full ordinary
+contact workloads (200 pyramid and 500 convex-pile frames, one and
+four workers) and fingerprints body move events, pose, velocities
+and sleep transitions. All four fingerprints match between native
+and accepted experimental GCC builds; the rejected island/AABB
+trial also matches. The Windows runner builds and compares the
+general-state fingerprints alongside the existing joint-state
+check. Two independent eight-pair identical-native controls also
+archive convex-pile and pyramid timings. They are diagnostic only
+and cannot waive any strict candidate/native performance failure.
+
+No additional engine code changes were accepted. Production defaults
+remain unchanged. The strict gate is still not fully satisfied.
+See `contact_followup_results.json` for the Windows archive checksum,
+individual results, phase timings, and all local screening trials.
