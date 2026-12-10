@@ -117,6 +117,22 @@ static void b3ParallelForTrampoline( void* taskContext )
 	}
 }
 
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+// Exactly one task owns all work. Keep the original block boundaries and
+// call order, but avoid atomic claims (including the final failed claim).
+static void b3ParallelForSerialTrampoline( void* taskContext )
+{
+	b3ParallelForTask* task = (b3ParallelForTask*)taskContext;
+	b3ParallelForShared* shared = task->shared;
+	for ( int i = 0; i < shared->blockCount; ++i )
+	{
+		int begin = i * shared->blockSize;
+		int end = b3MinInt( begin + shared->blockSize, shared->itemCount );
+		shared->callback( begin, end, task->workerIndex, shared->context );
+	}
+}
+#endif
+
 void b3StageParallelFor( b3World* world, b3TaskType type, b3ParallelForCallback* callback, int itemCount, int minRange,
 						 void* context )
 {
@@ -135,6 +151,14 @@ void b3StageParallelFor( b3World* world, b3TaskType type, b3ParallelForCallback*
 	// so the block count stays bounded and per-block sync overhead stays low.
 	// Benchmarking shows 32 is optimal for the convex pile benchmark and others.
 	int blocksPerWorker = 32;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+	// Finalization walks adjacent bodies. Retain many dynamic claims
+	// for load balancing while reducing atomic and cache-line traffic.
+	if ( workerCount > 1 && type == b3_taskFinalize )
+	{
+		blocksPerWorker = 16;
+	}
+#endif
 	int maxBlockCount = blocksPerWorker * workerCount;
 
 	int blockSize;
@@ -169,6 +193,10 @@ void b3StageParallelFor( b3World* world, b3TaskType type, b3ParallelForCallback*
 		b3ParallelForTask* task = stepContext->parallelForTasks + i;
 		task->shared = shared;
 		task->workerIndex = i;
+#ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		b3AddTask( stepContext, type, taskCount == 1 ? b3ParallelForSerialTrampoline : b3ParallelForTrampoline, task );
+#else
 		b3AddTask( stepContext, type, b3ParallelForTrampoline, task );
+#endif
 	}
 }

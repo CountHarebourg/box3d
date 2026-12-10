@@ -784,3 +784,56 @@ The local identical-native control itself measured 1.0185 / 1.0180 /
 0.9813 with unrestricted scheduling, illustrating why a small performance
 difference requires repeated, controlled measurement. It does not prove
 that the candidate is regression-free.
+
+## Parallel-for fallback follow-up (Windows revision 70b0dbf)
+
+The longer Windows run passed all 38 accuracy cases, 30 main timing
+metrics and four engine/focused test suites. The 800-body fallback
+median/mean/p95 was 0.9941/0.9979/1.0045; the 3200-body fallback was
+0.9973/0.9993/1.0448. Native/native control was
+0.9935/0.9880/0.9843. Neither P95 failure was waived.
+
+The retained experiment is entirely in `src/parallel_for.c`, guarded
+by `BOX3D_EXPERIMENTAL_SUPPORT_CHAINS`:
+* If exactly one task owns a parallel-for, traverse its original blocks
+  directly, preserving callback arguments and order but eliminating atomic
+  claims.
+* For multithreaded body finalization, target at most 16 blocks per worker
+  instead of 32; preserve dynamic claims for load balancing. Other
+  multi-worker phases use their original granularity.
+
+Coarser solver-stage claims, zero-damping reciprocal skipping, smaller
+finalization granularity and main-thread orchestrator reservation were
+screened and not retained. The dedicated 12 balanced permutations of
+native/previous/candidate per configuration measured:
+
+| Fallback | CPU affinity | Median | Mean | p95 |
+| --- | --- | ---: | ---: | ---: |
+| 800 | Fixed | 0.9952 | 0.9915 | 0.9798 |
+| 800 | Unrestricted | 0.9904 | 0.9790 | 0.9810 |
+| 3200 | Fixed | 0.9766 | 0.9785 | 0.9742 |
+| 3200 | Unrestricted | 0.9503 | 0.9667 | 0.9428 |
+
+All 12 metrics pass. The extended strict main gate passed 38/38 accuracy
+and 30/30 timing metrics. Reported accuracy metrics are identical to
+the preceding local revision. Independent initial-impact, lateral and
+offset-lateral holdouts passed all metrics against native. Release
+engine tests, both focused suites, assertion/validation/UBSan focused
+checks, and short 3200-body debug scenes 0/3/5/6 passed. Native-only
+and legacy axial-only parallel-for object .text are unchanged.
+
+Broader four-worker holdouts (six balanced permutations, full scene
+runtime / median frame / p95 frame, candidate/native):
+
+| Scene | Runtime | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Convex pile | 1.0452 | 1.0353 | 1.0216 |
+| Joint grid | 0.9827 | 0.9984 | 0.9713 |
+| Large pyramid | 1.1716 | 1.1583 | 1.1616 |
+
+The convex-pile and pyramid regressions are already present in the
+preceding experimental variant. The scheduler change improves full scene
+runtime relative to that variant (0.9972 and 0.9951 respectively), but
+does not solve the broad experimental admission overhead. The candidate
+remains opt-in; the strict general-workload zero-regression objective
+has not been met. Do not merge into the production default.
