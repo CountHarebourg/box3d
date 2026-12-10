@@ -109,6 +109,51 @@ static bool b3AlignedSupportChain( b3StepContext* ctx, b3SupportNode* nodes, int
     return bottom == ctx->staticSims->center.y + floorHalf.y;
 }
 
+// A chain must include a qualified body touching the single static floor.
+static bool b3MayHaveSupportChain( b3StepContext* ctx )
+{
+    b3World* world = ctx->world;
+    const b3Body* floor = world->bodies.data + ctx->staticSims->bodyId;
+    for ( int key = floor->headContactKey; key != B3_NULL_INDEX; )
+    {
+        const b3Contact* contact = world->contacts.data + ( key >> 1 );
+        int edge = key & 1;
+        key = contact->edges[edge].nextKey;
+        if ( contact->colorIndex == B3_NULL_INDEX || contact->manifoldCount != 1 )
+            continue;
+        const b3Manifold* m = contact->manifolds;
+        if ( m->pointCount != 4 || fabsf( m->normal.y ) < .999f )
+            continue;
+        const b3Body* body = world->bodies.data + contact->edges[edge ^ 1].bodyId;
+        if ( body->shapeCount != 1 )
+            continue;
+        const b3Shape* shape = world->shapes.data + body->headShapeId;
+        if ( shape->type != b3_hullShape || shape->hull->vertexCount != 8 || shape->hull->faceCount != 6 )
+            continue;
+        // Clean islands are connected. A chain anchored to one static body
+        // has exactly as many contacts as dynamic bodies. Dirty islands may
+        // contain disconnected components, so do not reject those by counts.
+        if ( body->islandId != B3_NULL_INDEX )
+        {
+            const b3Island* island = world->islands.data + body->islandId;
+            if ( island->constraintRemoveCount == 0 && island->contacts.count != island->bodies.count )
+                continue;
+        }
+        // A bottom body has one support contact and at most one above.
+        int degree = 0;
+        for ( int otherKey = body->headContactKey; otherKey != B3_NULL_INDEX; )
+        {
+            const b3Contact* other = world->contacts.data + ( otherKey >> 1 );
+            otherKey = other->edges[otherKey & 1].nextKey;
+            if ( other->colorIndex != B3_NULL_INDEX && ++degree > 2 )
+                break;
+        }
+        if ( degree <= 2 )
+            return true;
+    }
+    return false;
+}
+
 // Discover chains without mutating the graph, manifolds, or body states.
 static b3SupportNode* b3BuildSupportChains(b3StepContext* ctx)
 {
@@ -125,6 +170,7 @@ static b3SupportNode* b3BuildSupportChains(b3StepContext* ctx)
     int count=ctx->awakeBodyCount;
     for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)
         if(colors[k].jointSims.count || colors[k].contacts.count) return NULL;
+    if ( !b3MayHaveSupportChain( ctx ) ) return NULL;
     b3SupportNode* nodes=b3StackAlloc(&world->stack,count*(int)(sizeof(b3SupportNode)+sizeof(int)),"support chains");
     for(int i=0;i<count;++i)
     {

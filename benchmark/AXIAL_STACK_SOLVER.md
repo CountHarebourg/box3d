@@ -837,3 +837,67 @@ runtime relative to that variant (0.9972 and 0.9951 respectively), but
 does not solve the broad experimental admission overhead. The candidate
 remains opt-in; the strict general-workload zero-regression objective
 has not been met. Do not merge into the production default.
+
+## Windows confirmation and support-chain admission follow-up
+
+The clean Windows build of revision `5b7f239` reported PASS: all 38
+accuracy cases, 30 main timing metrics, four test suites and all
+additional strict checks. Both 24-pair fallback groups passed:
+800 bodies 0.9899/0.9863/0.9870, 3200 bodies
+0.9787/0.9769/0.9850 (median/mean/p95). The 3200-body falling
+stack's final drift, tilt, velocity and peak upward speed were all zero.
+The original native solver had 5.036 m final drift and 6.038 m/s peak
+upward speed. See the new evidence JSON for archive checksum and
+individual timing measurements.
+
+The next candidate adds a necessary-condition admission check before
+allocating the support graph. A valid floor-anchored chain necessarily
+has a floor contact with four near-horizontal points, a box-shaped
+bottom body, and at most two active contacts on that body. For an
+island with no removed constraints, connectedness also implies that
+such an isolated chain must have as many contact edges as bodies.
+Dirty islands cannot be rejected by this count equivalence. If any
+floor contact passes the conservative check, the complete original
+chain classification still runs; the admission test never accepts a
+chain by itself. The axial path remains unchanged, including free
+fall. Non-experimental builds do not include this code.
+
+Six balanced three-build permutations at four workers, comparing
+the candidate to native:
+
+| Benchmark | Runtime | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Large pyramid | 0.9900 | 0.9900 | 0.9877 |
+| Convex pile | 0.9975 | 0.9855 | 0.9948 |
+| Joint grid, first | 1.1101 | 1.0144 | 1.3750 |
+| Joint grid, repeat | 0.9782 | 1.0041 | 0.9243 |
+
+The pyramid and convex-pile regressions are removed in this local
+comparison. Joint-grid results are variable and the strict gate
+does not waive positive ratios. Both joint-grid trials are retained.
+Relative to the preceding experimental revision, pyramid runtime
+is 0.8578 and convex-pile runtime is 0.9524.
+
+The extended stack gate passes 38/38 accuracy and 30/30 timing
+metrics; all 38 accuracy records match the preceding candidate
+exactly when timing fields are removed. Independent 800/3200
+fallback and initial-impact windows pass all 12 native-relative
+timing metrics. Release engine tests, both focused suites and
+assertion/validation/UBSan focused checks and short debug scenes
+0/3/5/6 passed. New focused coverage includes a sphere colliding
+with the same floor as a separate offset support chain.
+
+The Windows runner now builds the general benchmark executable and
+adds eight balanced pairs for convex pile, large pyramid and joint
+grid. It archives the individual frame times as well as logs. Total
+runtime, median and p95 are all gated independently at ratio <= 1.
+The candidate remains an opt-in experimental hybrid; the production
+default is unchanged.
+
+A third joint-grid trial used 12 alternating native/candidate pairs:
+0.9682 runtime / 1.0078 median / 0.7712 p95. The median still exceeds
+the strict threshold, so the broad general-workload gate is not
+fully accepted. All three joint-grid trials are preserved rather than
+selecting a favorable run. The new Python runner's real benchmark
+parser and archived frame traces were smoke-tested locally for all
+three general scenes.

@@ -96,6 +96,26 @@ void CheckFrictionless()
         "zero friction cannot stop horizontal momentum" );
 }
 
+// An incompatible floor contact must not hide a separate eligible chain.
+void CheckMixedFloorContacts()
+{
+    Stack stack( 50 );
+    b3BodyDef bd = b3DefaultBodyDef();
+    bd.type = b3_dynamicBody;
+    bd.position = { 12, 2, 0 };
+    b3BodyId sphereBody = b3CreateBody( stack.world, &bd );
+    b3ShapeDef sd = b3DefaultShapeDef();
+    b3Sphere sphere = { { 0, 0, 0 }, 0.5f };
+    b3CreateSphereShape( sphereBody, &sd, &sphere );
+    b3Pos before = b3Body_GetPosition( stack.Top() );
+    stack.Step( 120 );
+    b3Pos after = b3Body_GetPosition( stack.Top() );
+    Require( std::abs( after.x - before.x ) < 0.001 && std::abs( after.y - before.y ) < 0.001,
+        "unrelated floor contact must not disable an eligible support chain" );
+    Require( std::abs( b3Body_GetPosition( sphereBody ).y - 0.5 ) < 0.02,
+        "unsupported shape must retain native collision response" );
+}
+
 void CheckRepeatedDisturbance()
 {
     Stack stack( 50 );
@@ -119,6 +139,7 @@ int main()
     CheckRelease();
     CheckFrictionless();
     CheckRepeatedDisturbance();
+    CheckMixedFloorContacts();
     std::puts( "All experimental support-chain checks passed." );
     return 0;
 }

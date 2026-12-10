@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import statistics
 import subprocess
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPEATS = 5
 FALLBACK_REPEATS = 24
 FALLBACK_CONTROL_REPEATS = 12
+GENERAL_REPEATS = 8
 JOBS = min(8, os.cpu_count() or 1)
 METRICS = ("median_us", "mean_us", "p95_us")
 
@@ -93,6 +95,7 @@ class Run:
             "paired_repeats": REPEATS,
             "fallback_paired_repeats": FALLBACK_REPEATS,
             "fallback_control_repeats": FALLBACK_CONTROL_REPEATS,
+            "general_paired_repeats": GENERAL_REPEATS,
             "commands": [],
             "builds": {},
             "tests": {},
@@ -151,7 +154,7 @@ class Run:
         if info["configure_exit"] != 0:
             self.error(name + " configuration failed; see " + name + "_configure.log")
             return None
-        targets = ["stack_stability", "test"]
+        targets = ["stack_stability", "test", "benchmark"]
         if experimental:
             targets.extend(("axial_stack_checks", "support_chain_checks"))
         info["build_exit"] = self.run(
@@ -289,6 +292,53 @@ class Run:
                 if ratio > 1.0:
                     failures.append([name, metric, "ratio <= 1.0", ratio])
 
+    def general_bench(self, exe, key, scene):
+        work = self.build / "general-work" / key
+        work.mkdir(parents=True)
+        rc = self.run(key, [exe, "-b=" + scene, "-w=4", "-r=1", "-s"], 600, work)
+        if rc != 0:
+            raise RuntimeError(key + " failed, see " + key + ".log")
+        log = (self.out / (key + ".log")).read_text(encoding="utf-8", errors="replace")
+        match = re.search(r"run\s+0\s*:\s*([0-9.eE+-]+)\s*\(ms\)", log)
+        if not match:
+            raise RuntimeError(key + ": missing runtime")
+        data = work / (scene + "_t4.dat")
+        shutil.copyfile(data, self.out / (key + ".dat"))
+        timings = sorted(float(line.split()[0]) * 1000
+                         for line in data.read_text(encoding="utf-8").splitlines()[1:]
+                         if line.strip())
+        if not timings:
+            raise RuntimeError(key + ": missing frame timings")
+        return {"total_ms": float(match.group(1)), "median_us": statistics.median(timings),
+                "p95_us": timings[max(0, int(0.95 * len(timings)) - 1)]}
+
+    def general_holdouts(self, native, axial):
+        # These scenes are independent of the original stack benchmark.
+        # Keep the same strict gate, and save the complete frame traces.
+        metrics = ("total_ms", "median_us", "p95_us")
+        for scene in ("convex_pile", "large_pyramid", "joint_grid"):
+            label = "general_" + scene
+            samples = []
+            record = {"samples": samples}
+            self.report["holdouts"][label] = record
+            try:
+                for i in range(GENERAL_REPEATS):
+                    order = [("native", native), ("axial", axial)]
+                    if i % 2:
+                        order.reverse()
+                    sample = {}
+                    for mode, exe in order:
+                        sample[mode] = self.general_bench(exe, f"{label}_{i + 1}_{mode}", scene)
+                    samples.append(sample)
+                ratios = {m: statistics.median(s["axial"][m] / s["native"][m] for s in samples)
+                          for m in metrics}
+                record["ratios_axial_over_native"] = ratios
+                for metric, ratio in ratios.items():
+                    if ratio > 1.0:
+                        self.report["holdout_failures"].append([label, metric, "ratio <= 1.0", ratio])
+            except Exception as exc:
+                self.error(str(exc))
+
     def execute(self):
         # RC is CMake's Windows resource-compiler override, not an exit code.
         # An older Run.bat used RC=1; ignore numeric values inherited from
@@ -346,6 +396,8 @@ class Run:
             self.error("Comparison did not produce a report; see compare_stack_stability.log")
         print("\nRunning unloading, fallback and impact holdouts...", flush=True)
         self.holdouts(native, axial)
+        print("\nRunning general convex-pile, pyramid and joint-grid holdouts...", flush=True)
+        self.general_holdouts(variants["native"]["benchmark"], variants["axial"]["benchmark"])
 
     def finish(self):
         self.report["finished"] = dt.datetime.now().isoformat()
