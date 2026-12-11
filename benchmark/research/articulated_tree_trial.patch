@@ -1,0 +1,381 @@
+--- a/src/solver.c
++++ b/src/solver.c
+@@ -25,6 +25,10 @@
+ #include <stddef.h>
+ #include <stdio.h>
+ 
++#ifdef BOX3D_EXPERIMENTAL_ARTICULATED_TREES
++#include "articulated_tree_solver.inl"
++#endif
++
+ // these are useful for solver testing
+ #define ITERATIONS 1
+ #define RELAX_ITERATIONS 1
+@@ -1380,6 +1384,9 @@
+ 				graphSyncIndex += 1;
+ 			}
+ 
++#ifdef BOX3D_EXPERIMENTAL_ARTICULATED_TREES
++			b3SolveArticulatedTrees( context, true );
++#endif
+ 			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
+ 
+ 			// Integrate positions
+@@ -1408,6 +1415,9 @@
+ 				graphSyncIndex += 1;
+ 			}
+ 
++#ifdef BOX3D_EXPERIMENTAL_ARTICULATED_TREES
++			b3SolveArticulatedTrees( context, false );
++#endif
+ 			profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks );
+ 		}
+ 
+--- /dev/null
++++ b/src/articulated_tree_solver.inl
+@@ -0,0 +1,345 @@
++// SPDX-License-Identifier: MIT
++// Research only: coupled point constraints on a small articulated tree.
++// Included by solver.c, after all the graph colors have joined.
++enum { b3_treeMaxJoints = 16 };
++
++typedef struct b3TreeJoint
++{
++	b3JointSim* joint;
++	int index[2];
++	float mass[2];
++	b3Matrix3 inertia[2];
++	b3Vec3 r[2];
++	b3Vec3* impulse;
++	b3Vec3 rhs;
++	b3Vec3 separation;
++	int node[2];
++} b3TreeJoint;
++
++static b3Matrix3 b3TreeResponse( b3Vec3 ri, b3Vec3 rj, float m, b3Matrix3 inertia )
++{
++	b3Matrix3 k;
++	k.cx = b3Add( b3MulSV( m, b3Vec3_axisX ), b3Cross( b3MulMV( inertia, b3Cross( rj, b3Vec3_axisX ) ), ri ) );
++	k.cy = b3Add( b3MulSV( m, b3Vec3_axisY ), b3Cross( b3MulMV( inertia, b3Cross( rj, b3Vec3_axisY ) ), ri ) );
++	k.cz = b3Add( b3MulSV( m, b3Vec3_axisZ ), b3Cross( b3MulMV( inertia, b3Cross( rj, b3Vec3_axisZ ) ), ri ) );
++	return k;
++}
++
++static bool b3TreeInverse( b3Matrix3 a, b3Matrix3* inverse )
++{
++	// Scale the SPD pivot before inverting to avoid an absolute determinant threshold.
++	float scale = b3MaxFloat( a.cx.x, b3MaxFloat( a.cy.y, a.cz.z ) );
++	if ( !( scale > 0.0f ) || !isfinite( scale ) )
++		return false;
++	a = b3MulSM( 1.0f / scale, a );
++	if ( !( a.cx.x > 0.0f && a.cx.x * a.cy.y - a.cx.y * a.cy.x > 0.0f && b3Det( a ) > 1.0e-9f ) )
++		return false;
++	*inverse = b3MulSM( 1.0f / scale, b3InvertMatrix( a ) );
++	return true;
++}
++
++static int b3TreeRoot( int* parents, int id )
++{
++	while ( parents[id] != id )
++		id = parents[id];
++	return id;
++}
++
++static bool b3TreeGather( b3StepContext* context, const b3Island* island, b3TreeJoint* rows, int* count, bool useBias )
++{
++	b3World* world = context->world;
++	int n = 0, staticCount = 0;
++	int parents[b3_treeMaxJoints + 1];
++	int bodyCount = island->bodies.count;
++	if ( bodyCount < 2 || bodyCount > b3_treeMaxJoints + 1 || island->joints.count < 2 )
++		return false;
++	for ( int i = 0; i < bodyCount; ++i )
++		parents[i] = i;
++
++	for ( int i = 0; i < island->joints.count; ++i )
++	{
++		b3Joint* joint = world->joints.data + island->joints.data[i].jointId;
++		if ( joint->type == b3_filterJoint )
++			continue;
++		if ( n == b3_treeMaxJoints || ( joint->type != b3_sphericalJoint && joint->type != b3_revoluteJoint ) )
++			return false;
++		b3JointSim* sim = b3GetJointSim( world, joint );
++		if ( sim->constraintHertz != 60.0f || sim->constraintDampingRatio != 2.0f ||
++			 sim->forceThreshold < FLT_MAX || sim->torqueThreshold < FLT_MAX )
++			return false;
++
++		b3TreeJoint* row = rows + n;
++		row->joint = sim;
++		row->mass[0] = sim->invMassA; row->mass[1] = sim->invMassB;
++		row->inertia[0] = sim->invIA; row->inertia[1] = sim->invIB;
++		b3Vec3 frame[2], dc;
++		if ( joint->type == b3_sphericalJoint )
++		{
++			b3SphericalJoint* j = &sim->sphericalJoint;
++			row->index[0] = j->indexA; row->index[1] = j->indexB;
++			frame[0] = j->frameA.p; frame[1] = j->frameB.p; dc = j->deltaCenter;
++			row->impulse = &j->linearImpulse;
++		}
++		else
++		{
++			b3RevoluteJoint* j = &sim->revoluteJoint;
++			row->index[0] = j->indexA; row->index[1] = j->indexB;
++			frame[0] = j->frameA.p; frame[1] = j->frameB.p; dc = j->deltaCenter;
++			row->impulse = &j->linearImpulse;
++		}
++
++		int nodes[2];
++		const b3BodyState* states[2];
++		for ( int e = 0; e < 2; ++e )
++		{
++			const b3Body* body = world->bodies.data + joint->edges[e].bodyId;
++			int index = row->index[e];
++			if ( index == B3_NULL_INDEX )
++			{
++				if ( body->type != b3_staticBody || ++staticCount > 1 )
++					return false;
++				nodes[e] = B3_NULL_INDEX;
++				states[e] = &b3_identityBodyState;
++			}
++			else
++			{
++				if ( body->type != b3_dynamicBody || body->islandId != island->islandId || !( row->mass[e] > 0.0f ) )
++					return false;
++				nodes[e] = body->islandIndex;
++				states[e] = context->states + index;
++			}
++			row->r[e] = b3RotateVector( states[e]->deltaRotation, frame[e] );
++			row->node[e] = nodes[e];
++		}
++
++		if ( nodes[0] != B3_NULL_INDEX && nodes[1] != B3_NULL_INDEX )
++		{
++			int a = b3TreeRoot( parents, nodes[0] ), b = b3TreeRoot( parents, nodes[1] );
++			if ( a == b )
++				return false;
++			parents[a] = b;
++		}
++		b3Vec3 vA = b3Add( states[0]->linearVelocity, b3Cross( states[0]->angularVelocity, row->r[0] ) );
++		b3Vec3 vB = b3Add( states[1]->linearVelocity, b3Cross( states[1]->angularVelocity, row->r[1] ) );
++		row->rhs = b3Sub( vA, vB );
++		row->separation = b3Add( b3Add( b3Sub( states[1]->deltaPosition, states[0]->deltaPosition ),
++											 b3Sub( row->r[1], row->r[0] ) ), dc );
++		if ( useBias ) row->rhs = b3MulSub( row->rhs, sim->constraintSoftness.biasRate, row->separation );
++		++n;
++	}
++
++	// Entire dynamic island must be spanned by a tree, with at most one fixed root.
++	if ( n < 2 || n - staticCount != bodyCount - 1 )
++		return false;
++	*count = n;
++	return true;
++}
++
++static void b3TreeSolveIsland( b3StepContext* context, const b3Island* island, bool useBias )
++{
++	b3TreeJoint rows[b3_treeMaxJoints];
++	int count;
++	if ( !b3TreeGather( context, island, rows, &count, useBias ) )
++		return;
++
++	b3Matrix3 matrix[b3_treeMaxJoints][b3_treeMaxJoints];
++	b3Vec3 rhs[b3_treeMaxJoints], solution[b3_treeMaxJoints];
++	uint32_t neighbors[b3_treeMaxJoints] = { 0 };
++	int order[b3_treeMaxJoints];
++	for ( int i = 0; i < count; ++i )
++	{
++		rhs[i] = rows[i].rhs;
++		matrix[i][i] = b3Mat3_zero;
++		for ( int e = 0; e < 2; ++e )
++			if ( rows[i].index[e] != B3_NULL_INDEX )
++				matrix[i][i] = b3AddMM( matrix[i][i], b3TreeResponse( rows[i].r[e], rows[i].r[e], rows[i].mass[e], rows[i].inertia[e] ) );
++#if defined( B3_TREE_SOFT )
++		if ( useBias )
++		{
++			b3Softness soft = rows[i].joint->constraintSoftness;
++			float gamma = soft.impulseScale / soft.massScale;
++			rhs[i] = b3MulSub( rhs[i], gamma, b3MulMV( matrix[i][i], *rows[i].impulse ) );
++			matrix[i][i] = b3MulSM( 1.0f + gamma, matrix[i][i] );
++		}
++#endif
++
++		for ( int j = 0; j < i; ++j )
++		{
++			for ( int e = 0; e < 2; ++e )
++				for ( int f = 0; f < 2; ++f )
++					if ( rows[i].index[e] != B3_NULL_INDEX && rows[i].index[e] == rows[j].index[f] )
++					{
++						b3Matrix3 k = b3TreeResponse( rows[i].r[e], rows[j].r[f], rows[i].mass[e], rows[i].inertia[e] );
++						if ( e != f ) k = b3MulSM( -1.0f, k );
++						matrix[i][j] = k;
++						matrix[j][i] = b3Transpose( k );
++						neighbors[i] |= 1u << j;
++						neighbors[j] |= 1u << i;
++					}
++		}
++	}
++
++	uint32_t active = ( 1u << count ) - 1u;
++	for ( int step = 0; step < count; ++step )
++	{
++		// The line graph of a tree has a simplicial leaf-edge elimination order.
++		// For these tiny islands, pick minimum remaining degree deterministically.
++		int pivot = -1, minDegree = count + 1;
++		for ( int i = 0; i < count; ++i )
++		{
++			if ( !( active & ( 1u << i ) ) ) continue;
++			int degree = 0;
++			for ( uint32_t bits = neighbors[i] & active; bits; bits &= bits - 1u ) ++degree;
++			if ( degree < minDegree ) { minDegree = degree; pivot = i; }
++		}
++		order[step] = pivot;
++		b3Matrix3 inverse;
++		if ( !b3TreeInverse( matrix[pivot][pivot], &inverse ) )
++			return;
++		uint32_t adjacent = neighbors[pivot] & active;
++		active &= ~( 1u << pivot );
++		matrix[pivot][pivot] = inverse;
++		rhs[pivot] = b3MulMV( inverse, rhs[pivot] );
++
++		for ( int j = 0; j < count; ++j )
++		{
++			if ( !( adjacent & ( 1u << j ) ) ) continue;
++			rhs[j] = b3Sub( rhs[j], b3MulMV( matrix[j][pivot], rhs[pivot] ) );
++			matrix[pivot][j] = b3MulMM( inverse, matrix[pivot][j] );
++		}
++		for ( int j = 0; j < count; ++j )
++		{
++			if ( !( adjacent & ( 1u << j ) ) ) continue;
++			for ( int k = 0; k < count; ++k )
++			{
++				if ( !( adjacent & ( 1u << k ) ) ) continue;
++				b3Matrix3 a = ( neighbors[j] & ( 1u << k ) ) || j == k ? matrix[j][k] : b3Mat3_zero;
++				matrix[j][k] = b3SubMM( a, b3MulMM( matrix[j][pivot], matrix[pivot][k] ) );
++			}
++		}
++		for ( int j = 0; j < count; ++j )
++			if ( adjacent & ( 1u << j ) ) neighbors[j] = ( neighbors[j] | adjacent ) & ~( ( 1u << j ) | ( 1u << pivot ) );
++		neighbors[pivot] = adjacent;
++	}
++
++	for ( int step = count - 1; step >= 0; --step )
++	{
++		int i = order[step];
++		solution[i] = rhs[i];
++		for ( int j = 0; j < count; ++j )
++			if ( neighbors[i] & ( 1u << j ) )
++				solution[i] = b3Sub( solution[i], b3MulMV( matrix[i][j], solution[j] ) );
++		if ( !b3IsValidVec3( solution[i] ) )
++			return;
++	}
++
++	// No writes until all pivots and solutions are valid.
++	for ( int i = 0; i < count; ++i )
++	{
++		b3TreeJoint* row = rows + i;
++		*row->impulse = b3Add( *row->impulse, solution[i] );
++		for ( int e = 0; e < 2; ++e )
++		{
++			if ( row->index[e] == B3_NULL_INDEX ) continue;
++			b3BodyState* state = context->states + row->index[e];
++			b3Vec3 p = e == 0 ? b3Neg( solution[i] ) : solution[i];
++			state->linearVelocity = b3MulAdd( state->linearVelocity, row->mass[e], p );
++			state->angularVelocity = b3Add( state->angularVelocity, b3MulMV( row->inertia[e], b3Cross( row->r[e], p ) ) );
++		}
++	}
++}
++
++
++#if defined( B3_TREE_PROJECT )
++static void b3TreeProjectIsland( b3StepContext* context, const b3Island* island )
++{
++	b3TreeJoint rows[b3_treeMaxJoints];
++	int count;
++	if ( !b3TreeGather( context, island, rows, &count, false ) ) return;
++	int n = island->bodies.count;
++	b3Vec3 shift[b3_treeMaxJoints + 1];
++	bool known[b3_treeMaxJoints + 1] = { false };
++	int root = 0;
++	bool fixed = false;
++	float threshold = 2.0f * B3_LINEAR_SLOP;
++	float maxError = threshold * threshold;
++	bool needsCorrection = false;
++	for ( int i = 0; i < count; ++i )
++	{
++		b3TreeJoint* j = rows + i;
++		if ( b3LengthSquared( j->separation ) > maxError ) needsCorrection = true;
++		for ( int e = 0; e < 2; ++e )
++			if ( j->node[e] == B3_NULL_INDEX )
++			{
++				fixed = true;
++				root = j->node[1-e];
++				shift[root] = e == 0 ? b3Neg( j->separation ) : j->separation;
++			}
++	}
++	if ( !needsCorrection ) return;
++	if ( !fixed ) shift[root] = b3Vec3_zero;
++	known[root] = true;
++	int resolved = 1;
++	while ( resolved < n )
++	{
++		int before = resolved;
++		for ( int i = 0; i < count; ++i )
++		{
++			b3TreeJoint* j = rows + i;
++			int a = j->node[0], b = j->node[1];
++			if ( a == B3_NULL_INDEX || b == B3_NULL_INDEX || known[a] == known[b] ) continue;
++			if ( known[a] ) { shift[b] = b3Sub( shift[a], j->separation ); known[b] = true; }
++			else { shift[a] = b3Add( shift[b], j->separation ); known[a] = true; }
++			++resolved;
++		}
++		if ( resolved == before ) return;
++	}
++	b3Vec3 center = b3Vec3_zero;
++	if ( !fixed )
++	{
++		float mass = 0.0f;
++		for ( int i = 0; i < n; ++i )
++		{
++			int index = context->world->bodies.data[island->bodies.data[i]].localIndex;
++			float m = 1.0f / context->sims[index].invMass;
++			center = b3MulAdd( center, m, shift[i] );
++			mass += m;
++		}
++		center = b3MulSV( 1.0f / mass, center );
++	}
++	float maxMove = 0.0f;
++	for ( int i = 0; i < n; ++i )
++	{
++		shift[i] = b3Sub( shift[i], center );
++		maxMove = b3MaxFloat( maxMove, b3LengthSquared( shift[i] ) );
++	}
++	float scale = b3MinFloat( B3_TREE_PROJECT_FRACTION, B3_TREE_PROJECT_CAP * b3GetLengthUnitsPerMeter() / sqrtf( maxMove ) );
++	for ( int i = 0; i < n; ++i )
++	{
++		int index = context->world->bodies.data[island->bodies.data[i]].localIndex;
++		context->states[index].deltaPosition = b3MulAdd( context->states[index].deltaPosition, scale, shift[i] );
++	}
++}
++#endif
++
++static void b3SolveArticulatedTrees( b3StepContext* context, bool useBias )
++{
++	#if defined( B3_TREE_RELAX_ONLY )
++	if ( useBias ) return;
++#elif defined( B3_TREE_BIAS_ONLY )
++	if ( !useBias ) return;
++#endif
++	b3World* world = context->world;
++	// Island splitting can change topology concurrently with constraint solving.
++	if ( world->splitIslandId != B3_NULL_INDEX ) return;
++	b3SolverSet* awake = b3GetSolverSet( world, b3_awakeSet );
++	for ( int i = 0; i < awake->islandSims.count; ++i )
++	{
++		const b3Island* island = world->islands.data + awake->islandSims.data[i].islandId;
++		#if defined( B3_TREE_PROJECT )
++		if ( !useBias ) b3TreeProjectIsland( context, island );
++#else
++		b3TreeSolveIsland( context, island, useBias );
++#endif
++	}
++}

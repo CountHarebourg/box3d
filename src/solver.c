@@ -656,6 +656,14 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 		fastBodySim->center0 = center;
 		fastBodySim->flags |= b3_hadTimeOfImpact;
 
+		// Bullet CCD runs after body finalization, which cached inverse inertia
+		// at the predicted orientation. Non-bullets update it in finalization.
+		if ( isBullet )
+		{
+			b3Matrix3 rotation = b3MakeMatrixFromQuat( q );
+			fastBodySim->invInertiaWorld = b3MulMM( b3MulMM( rotation, fastBodySim->invInertiaLocal ), b3Transpose( rotation ) );
+		}
+
 		// Timeloss means there is a lost gravity contribution. Other forces and torques are ignored for now.
 		b3BodyState* fastBodyState = b3Array_Get( awakeSet->bodyStates, bodySimIndex );
 		b3Vec3 v = fastBodyState->linearVelocity;

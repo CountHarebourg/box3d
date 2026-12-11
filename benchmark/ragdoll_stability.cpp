@@ -24,13 +24,14 @@ struct Trial
     std::vector<b3BodyId> bodies, targets;
     std::vector<Link> links;
     int scene;
-    Trial( int kind, int ratio, int copies, int workers, float speed, bool soft ) : scene( kind )
+    Trial( int kind, int ratio, int copies, int workers, float speed, bool soft, bool noCCD ) : scene( kind )
     {
         auto wd = b3DefaultWorldDef();
         wd.workerCount = workers;
         wd.enableSleep = false;
         if ( kind == 3 ) wd.gravity = { 0, 0, 0 };
         world = b3CreateWorld( &wd );
+        if ( noCCD ) b3World_EnableContinuous( world, false );
         if ( kind == 2 )
         {
             auto bd = b3DefaultBodyDef();
@@ -159,9 +160,9 @@ int main( int argc, char** argv )
 {
     // scene: spherical chain, revolute chain, humanoid impact, free pair.
     // ratio: 0 means original humanoid masses, otherwise exact heavy:light.
-    if ( argc < 7 || argc > 10 )
+    if ( argc < 7 || argc > 11 )
     {
-        std::fprintf(stderr,"usage: ragdoll_stability scene ratio copies workers steps speed [--timing] [--soft] [--substeps=N]\n");
+        std::fprintf(stderr,"usage: ragdoll_stability scene ratio copies workers steps speed [--timing] [--soft] [--substeps=N] [--no-ccd]\n");
         return 2;
     }
     auto parse = []( const char* p, int lo, int hi )
@@ -171,19 +172,21 @@ int main( int argc, char** argv )
     };
     int scene=parse(argv[1],0,3), ratio=parse(argv[2],0,1000), copies=parse(argv[3],1,128);
     int workers=parse(argv[4],1,16), steps=parse(argv[5],1,100000), speed=parse(argv[6],1,100);
-    bool timing=false,soft=false;
+    bool timing=false,soft=false,noCCD=false;
     int substeps=4;
     for ( int i=7;i<argc;++i )
     {
         if ( std::strcmp(argv[i],"--timing")==0 ) timing=true;
         else if ( std::strcmp(argv[i],"--soft")==0 ) soft=true;
+        else if ( std::strcmp(argv[i],"--no-ccd")==0 ) noCCD=true;
         else if ( std::strncmp(argv[i],"--substeps=",11)==0 ) substeps=parse(argv[i]+11,1,32);
         else return 2;
     }
     if ( substeps<1 || scene<0 || ratio<0 || copies<1 || workers<1 || steps<1 || speed<1 || (!ratio && scene!=2) || (soft && scene==2) ) return 2;
-    Trial trial(scene,ratio,copies,workers,float(speed),soft);
+    Trial trial(scene,ratio,copies,workers,float(speed),soft,noCCD);
     double peak=0, sumSq=0, final=0, late=0, peakSpeed=0, energy=0, peakEnergy=0, momentumError=0;
-    double peakSpherical=0,peakRevolute=0;
+    double peakSpherical=0,peakRevolute=0,peakConeViolation=0,peakTwistViolation=0,peakHingeMisalignment=0;
+    int peakFrame=0;
     int escaped=0, wallCrossed=0;
     size_t samples=0;
     std::vector<double> times; times.reserve(steps);
@@ -218,19 +221,42 @@ int main( int argc, char** argv )
         for ( const auto& link:trial.links )
         {
             double error=b3Length(b3SubPos(b3Body_GetWorldPoint(link.b,link.pb),b3Body_GetWorldPoint(link.a,link.pa)));
-            if ( b3Joint_GetType(link.joint)==b3_sphericalJoint ) peakSpherical=std::max(peakSpherical,error);
-            else peakRevolute=std::max(peakRevolute,error);
+            if ( b3Joint_GetType(link.joint)==b3_sphericalJoint )
+            {
+                peakSpherical=std::max(peakSpherical,error);
+                if ( b3SphericalJoint_IsConeLimitEnabled(link.joint) )
+                    peakConeViolation=std::max(peakConeViolation,double(b3SphericalJoint_GetConeAngle(link.joint)-b3SphericalJoint_GetConeLimit(link.joint)));
+                if ( b3SphericalJoint_IsTwistLimitEnabled(link.joint) )
+                {
+                    float angle=b3SphericalJoint_GetTwistAngle(link.joint);
+                    peakTwistViolation=std::max({peakTwistViolation,double(angle-b3SphericalJoint_GetUpperTwistLimit(link.joint)),
+                        double(b3SphericalJoint_GetLowerTwistLimit(link.joint)-angle)});
+                }
+            }
+            else
+            {
+                peakRevolute=std::max(peakRevolute,error);
+                if ( b3RevoluteJoint_IsLimitEnabled(link.joint) )
+                {
+                    float angle=b3RevoluteJoint_GetAngle(link.joint);
+                    peakTwistViolation=std::max({peakTwistViolation,double(angle-b3RevoluteJoint_GetUpperLimit(link.joint)),
+                        double(b3RevoluteJoint_GetLowerLimit(link.joint)-angle)});
+                }
+                auto qa=b3MulQuat(b3Body_GetRotation(link.a),b3Joint_GetLocalFrameA(link.joint).q);
+                auto qb=b3MulQuat(b3Body_GetRotation(link.b),b3Joint_GetLocalFrameB(link.joint).q);
+                peakHingeMisalignment=std::max(peakHingeMisalignment,double(b3GetSwingAngle(b3InvMulQuat(qa,qb))));
+            }
             final=std::max(final,error); sumSq+=error*error; ++samples;
         }
-        peak=std::max(peak,final);
+        if ( final>peak ) { peak=final; peakFrame=frame; }
         if ( frame>=steps*3/4 ) late=std::max(late,final);
     }
     double total=0; for (double t:times) total+=t;
     std::sort(times.begin(),times.end());
-    std::printf("{\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,"
-        "\"peak_stretch\":%.9g,\"rms_stretch\":%.9g,\"final_stretch\":%.9g,\"late_stretch\":%.9g,\"peak_spherical\":%.9g,\"peak_revolute\":%.9g,"
+    std::printf("{\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,\"no_ccd\":%d,"
+        "\"peak_stretch\":%.9g,\"rms_stretch\":%.9g,\"final_stretch\":%.9g,\"late_stretch\":%.9g,\"peak_spherical\":%.9g,\"peak_revolute\":%.9g,\"peak_frame\":%d,\"peak_cone_violation_rad\":%.9g,\"peak_twist_violation_rad\":%.9g,\"peak_hinge_misalignment_rad\":%.9g,"
         "\"peak_speed\":%.9g,\"peak_energy\":%.9g,\"final_energy\":%.9g,\"momentum_error\":%.9g,\"escaped_body_frames\":%d,\"wall_crossed_body_frames\":%d,"
-        "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),peak,
-        std::sqrt(sumSq/std::max<size_t>(1,samples)),final,late,peakSpherical,peakRevolute,peakSpeed,peakEnergy,energy,momentumError,escaped,wallCrossed,
+        "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),int(noCCD),peak,
+        std::sqrt(sumSq/std::max<size_t>(1,samples)),final,late,peakSpherical,peakRevolute,peakFrame,peakConeViolation,peakTwistViolation,peakHingeMisalignment,peakSpeed,peakEnergy,energy,momentumError,escaped,wallCrossed,
         times[times.size()/2],total/times.size(),times[(times.size()-1)*95/100]);
 }

@@ -9,7 +9,7 @@ import statistics
 import subprocess
 
 TIMING = ("median_us", "mean_us", "p95_us")
-CONFIG = ("scene", "ratio", "copies", "workers", "steps", "speed", "soft", "substeps", "timing_only")
+CONFIG = ("scene", "ratio", "copies", "workers", "steps", "speed", "soft", "substeps", "timing_only", "no_ccd")
 
 
 def invoke(executable, args):
@@ -54,6 +54,9 @@ def main():
                        "escaped_body_frames", "wall_crossed_body_frames"):
             tolerance = .001 if metric.endswith("stretch") else 0
             if c[metric] > n[metric] + tolerance:
+                report["regressions"].append([case, metric, n[metric], c[metric]])
+        for metric in ("peak_cone_violation_rad", "peak_twist_violation_rad", "peak_hinge_misalignment_rad"):
+            if metric in c and metric in n and c[metric] > n[metric] + .01:
                 report["regressions"].append([case, metric, n[metric], c[metric]])
         if c["peak_speed"] > n["peak_speed"] * 1.01 + .01:
             report["regressions"].append([case, "peak_speed", n["peak_speed"], c["peak_speed"]])

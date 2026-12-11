@@ -333,27 +333,59 @@ void b3PrepareSphericalJoint( b3JointSim* base, b3StepContext* context )
 	// Twist axis is the z-axis of body B.
 	b3Vec3 twistAxis = b3RotateVector( joint->frameB.q, b3Vec3_axisZ );
 
+	// Both limits use the same normalized cross product.
+	b3Vec3 swingAxis = b3Vec3_zero;
+	if ( joint->enableConeLimit || joint->enableTwistLimit )
+	{
+		swingAxis = b3Normalize( b3Cross( coneAxis, twistAxis ) );
+	}
+
 	if ( joint->enableConeLimit )
 	{
-		// Swing axis may be zero
-		b3Vec3 swingAxis = b3Normalize( b3Cross( coneAxis, twistAxis ) );
-		float k = b3Dot( swingAxis, b3MulMV( invInertiaSum, swingAxis ) );
+		// At an antipodal swing the cross product vanishes, even though the
+		// cone is maximally violated. Choose a deterministic perpendicular axis.
+		b3Vec3 coneSwingAxis = swingAxis;
+		if ( swingAxis.x == 0.0f && swingAxis.y == 0.0f && swingAxis.z == 0.0f && b3Dot( coneAxis, twistAxis ) < 0.0f )
+		{
+			b3Quat relQ = b3InvMulQuat( joint->frameA.q, joint->frameB.q );
+			b3Vec3 localAxis = b3Normalize( (b3Vec3){ relQ.v.x, relQ.v.y, 0.0f } );
+			// q and -q describe the same rotation; choose the same recovery axis.
+			if ( localAxis.x < 0.0f || ( localAxis.x == 0.0f && localAxis.y < 0.0f ) )
+			{
+				localAxis = b3Neg( localAxis );
+			}
+			coneSwingAxis = b3RotateVector( joint->frameA.q, localAxis );
+		}
+		float k = b3Dot( coneSwingAxis, b3MulMV( invInertiaSum, coneSwingAxis ) );
 		joint->swingMass = k > 0.0f ? 1.0f / k : 0.0f;
-		joint->swingAxis = swingAxis;
+		joint->swingAxis = coneSwingAxis;
 	}
 
 	if ( joint->enableTwistLimit )
 	{
 		b3Quat relQ = b3InvMulQuat( joint->frameA.q, joint->frameB.q );
-		float tanThetaOver2 = sqrtf( ( relQ.v.x * relQ.v.x + relQ.v.y * relQ.v.y ) / ( relQ.v.z * relQ.v.z + relQ.s * relQ.s ) );
+		float denominator = relQ.v.z * relQ.v.z + relQ.s * relQ.s;
+		if ( denominator > FLT_EPSILON * FLT_EPSILON )
+		{
+			float tanThetaOver2 = sqrtf( ( relQ.v.x * relQ.v.x + relQ.v.y * relQ.v.y ) / denominator );
 
-		// todo verify this Jacobian using a finite difference, unit test?
-		b3Vec3 swingAxis = b3Normalize( b3Cross( coneAxis, twistAxis ) );
-		b3Vec3 perpAxis = b3Cross( swingAxis, coneAxis );
-		b3Vec3 twistJacobian = b3MulAdd( coneAxis, tanThetaOver2, perpAxis );
-		float k = b3Dot( twistJacobian, b3MulMV( invInertiaSum, twistJacobian ) );
-		joint->twistMass = k > 0.0f ? 1.0f / k : 0.0f;
-		joint->twistJacobian = twistJacobian;
+			// todo verify this Jacobian using a finite difference, unit test?
+			b3Vec3 perpAxis = b3Cross( swingAxis, coneAxis );
+			b3Vec3 twistJacobian = b3MulAdd( coneAxis, tanThetaOver2, perpAxis );
+			float k = b3Dot( twistJacobian, b3MulMV( invInertiaSum, twistJacobian ) );
+			joint->twistMass = k > 0.0f ? 1.0f / k : 0.0f;
+			joint->twistJacobian = twistJacobian;
+		}
+		else
+		{
+			// Twist is undefined at 180 degrees of swing. Discard its cached
+			// impulses rather than generate Inf/NaN in the Jacobian. The cone
+			// constraint can move the joint out of the singular configuration.
+			joint->twistMass = 0.0f;
+			joint->twistJacobian = b3Vec3_zero;
+			joint->lowerTwistImpulse = 0.0f;
+			joint->upperTwistImpulse = 0.0f;
+		}
 	}
 
 #ifdef BOX3D_EXPERIMENTAL_SUPPORT_CHAINS

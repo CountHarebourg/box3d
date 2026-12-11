@@ -777,6 +777,45 @@ static int StaleMoveIndexSleep( void )
 	return 0;
 }
 
+// Bullet CCD truncates the predicted rotation after FinalizeBodies. The cached
+// world inverse inertia must describe the accepted rotation, not the discarded pose.
+static int BulletCCDWorldInertia( void )
+{
+	b3WorldDef wd = b3DefaultWorldDef();
+	wd.gravity = b3Vec3_zero;
+	wd.enableSleep = false;
+	b3WorldId world = b3CreateWorld( &wd );
+
+	b3BodyDef bd = b3DefaultBodyDef();
+	bd.position = (b3Pos){ 0.0f, 0.0f, 1.0f };
+	b3BodyId wall = b3CreateBody( world, &bd );
+	b3ShapeDef sd = b3DefaultShapeDef();
+	b3BoxHull hull = b3MakeBoxHull( 5.0f, 5.0f, 0.05f );
+	b3CreateHullShape( wall, &sd, &hull.base );
+
+	bd = b3DefaultBodyDef();
+	bd.type = b3_dynamicBody;
+	bd.linearVelocity = (b3Vec3){ 0.0f, 0.0f, 100.0f };
+	bd.angularVelocity = (b3Vec3){ 10.0f, 15.0f, 5.0f };
+	bd.isBullet = true;
+	b3BodyId bullet = b3CreateBody( world, &bd );
+	hull = b3MakeBoxHull( 0.2f, 0.4f, 0.1f );
+	b3CreateHullShape( bullet, &sd, &hull.base );
+
+	b3World_Step( world, 1.0f / 60.0f, 4 );
+	// Ensure the test actually exercised the impact, not an untruncated sweep.
+	ENSURE( b3Body_GetPosition( bullet ).z < 0.95f );
+	b3Matrix3 rotation = b3MakeMatrixFromQuat( b3Body_GetRotation( bullet ) );
+	b3Matrix3 expected = b3MulMM( b3MulMM( rotation, b3InvertMatrix( b3Body_GetLocalRotationalInertia( bullet ) ) ),
+								 b3Transpose( rotation ) );
+	b3Matrix3 actual = b3Body_GetWorldInverseRotationalInertia( bullet );
+	ENSURE_SMALL( b3Length( b3Sub( actual.cx, expected.cx ) ), 1.0e-4f );
+	ENSURE_SMALL( b3Length( b3Sub( actual.cy, expected.cy ) ), 1.0e-4f );
+	ENSURE_SMALL( b3Length( b3Sub( actual.cz, expected.cz ) ), 1.0e-4f );
+	b3DestroyWorld( world );
+	return 0;
+}
+
 int BodyTest( void )
 {
 	RUN_SUBTEST( StaleMoveIndexSleep );
@@ -785,6 +824,7 @@ int BodyTest( void )
 	RUN_SUBTEST( DeferredMassExtents );
 	RUN_SUBTEST( SetMassDataRoundTrip );
 	RUN_SUBTEST( SetMassDataWorldInertiaRotated );
+	RUN_SUBTEST( BulletCCDWorldInertia );
 	RUN_SUBTEST( SetMassDataFixedRotation );
 	RUN_SUBTEST( FixedRotationRejectsSpin );
 	RUN_SUBTEST( SetMassDataZeroMass );

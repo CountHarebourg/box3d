@@ -1622,6 +1622,53 @@ static int TestKinematicJointFan( void )
 	return 0;
 }
 
+// A spherical joint can be initialized exactly antipodal (e.g. a ragdoll
+// teleported into a pose). Twist is undefined there, but swing must recover.
+static int TestSphericalAntipodal( void )
+{
+	b3Quat recovered = b3Quat_identity;
+	for ( int trial = 0; trial < 3; ++trial )
+	{
+		JointFixture f = CreateJointFixture();
+		float sign = trial == 1 ? -1.0f : 1.0f;
+		b3Body_SetTransform( f.bodyId, (b3Pos){ 0.0f, 4.0f, 0.0f }, (b3Quat){ { sign, 0.0f, 0.0f }, 0.0f } );
+
+		b3SphericalJointDef def = b3DefaultSphericalJointDef();
+		SetCommonFrames( &def.base, &f );
+		def.enableConeLimit = trial != 2;
+		def.coneAngle = 0.8f;
+		def.enableTwistLimit = true;
+		def.lowerTwistAngle = -0.5f;
+		def.upperTwistAngle = 0.5f;
+		b3CreateSphericalJoint( f.worldId, &def );
+
+		for ( int i = 0; i < 60; ++i )
+		{
+			b3World_Step( f.worldId, 1.0f / 60.0f, 4 );
+			b3Quat q = b3Body_GetRotation( f.bodyId );
+			b3Vec3 w = b3Body_GetAngularVelocity( f.bodyId );
+			ENSURE( isfinite( q.s ) && isfinite( q.v.x ) && isfinite( q.v.y ) && isfinite( q.v.z ) );
+			ENSURE( isfinite( w.x ) && isfinite( w.y ) && isfinite( w.z ) );
+		}
+		b3Quat q = b3Body_GetRotation( f.bodyId );
+		if ( def.enableConeLimit )
+		{
+			ENSURE( b3GetSwingAngle( q ) <= def.coneAngle + 0.01f );
+		}
+		if ( trial == 0 )
+		{
+			recovered = q;
+		}
+		else if ( trial == 1 )
+		{
+			// Quaternion polarity must not change the physical recovery pose.
+			ENSURE( b3AbsFloat( b3DotQuat( recovered, q ) ) > 0.9999f );
+		}
+		b3DestroyWorld( f.worldId );
+	}
+	return 0;
+}
+
 int JointTest( void )
 {
 	RUN_SUBTEST( TestMotionLockJoint );
@@ -1642,6 +1689,7 @@ int JointTest( void )
 	RUN_SUBTEST( TestPrismaticJoint );
 	RUN_SUBTEST( TestRevoluteJoint );
 	RUN_SUBTEST( TestSphericalJoint );
+	RUN_SUBTEST( TestSphericalAntipodal );
 	RUN_SUBTEST( TestSphericalMotorFrame );
 	RUN_SUBTEST( TestWeldJoint );
 	RUN_SUBTEST( TestWheelJoint );
