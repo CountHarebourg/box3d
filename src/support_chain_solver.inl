@@ -125,7 +125,11 @@ static bool b3MayHaveSupportChain( b3StepContext* ctx )
         if ( m->pointCount != 4 || fabsf( m->normal.y ) < .999f )
             continue;
         const b3Body* body = world->bodies.data + contact->edges[edge ^ 1].bodyId;
-        if ( body->shapeCount != 1 )
+        if ( body->shapeCount != 1
+#ifdef BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS
+             || body->jointCount != 0
+#endif
+        )
             continue;
         const b3Shape* shape = world->shapes.data + body->headShapeId;
         if ( shape->type != b3_hullShape || shape->hull->vertexCount != 8 || shape->hull->faceCount != 6 )
@@ -136,7 +140,12 @@ static bool b3MayHaveSupportChain( b3StepContext* ctx )
         if ( body->islandId != B3_NULL_INDEX )
         {
             const b3Island* island = world->islands.data + body->islandId;
-            if ( island->constraintRemoveCount == 0 && island->contacts.count != island->bodies.count )
+            if ( island->constraintRemoveCount == 0 &&
+                 (
+#ifdef BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS
+                   island->joints.count != 0 ||
+#endif
+                   island->contacts.count != island->bodies.count ) )
                 continue;
         }
         // A bottom body has one support contact and at most one above.
@@ -168,8 +177,15 @@ static b3SupportNode* b3BuildSupportChains(b3StepContext* ctx)
     b3Vec3 floorHalf;
     if(!b3AxialBoxEligible(world,ctx->staticSims,&floorHalf,&floorCache)) return NULL;
     int count=ctx->awakeBodyCount;
+#ifdef BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS
+    bool hasJoints = b3GetIdCount( &world->jointIdPool ) != 0;
+#endif
     for(int k=0;k<B3_GRAPH_COLOR_COUNT;++k)
-        if(colors[k].jointSims.count || colors[k].contacts.count) return NULL;
+        if (
+#ifndef BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS
+            colors[k].jointSims.count ||
+#endif
+            colors[k].contacts.count ) return NULL;
     if ( !b3MayHaveSupportChain( ctx ) ) return NULL;
     b3SupportNode* nodes=b3StackAlloc(&world->stack,count*(int)(sizeof(b3SupportNode)+sizeof(int)),"support chains");
     for(int i=0;i<count;++i)
@@ -184,7 +200,17 @@ static b3SupportNode* b3BuildSupportChains(b3StepContext* ctx)
         nodes[i].stick = false;
         memset( nodes[i].ref, 0, sizeof( nodes[i].ref ) );
         b3BodySim* sim=ctx->sims+i;
-        if(!(sim->invMass>=1.0e-20f) || !isfinite(sim->invMass) || (sim->flags & (b3_hadTimeOfImpact|b3_isBullet|b3_enableGyroscopicTorque|b3_fixedRotation)) || !(ctx->states[i].flags&b3_dynamicFlag) || sim->force.x!=0 || sim->force.z!=0 ||
+#ifdef BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS
+        // A joint can transmit impulses that the support-chain model does not
+        // represent. Reject every chain touching a joint endpoint, not the
+        // entire world. Invalidity propagates along the discovered chain.
+        if ( hasJoints && world->bodies.data[sim->bodyId].jointCount != 0 ) nodes[i].invalid=true;
+#endif
+        uint32_t invalidFlags = b3_hadTimeOfImpact | b3_isBullet | b3_fixedRotation;
+#ifndef BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS
+        invalidFlags |= b3_enableGyroscopicTorque;
+#endif
+        if(!(sim->invMass>=1.0e-20f) || !isfinite(sim->invMass) || (sim->flags & invalidFlags) || !(ctx->states[i].flags&b3_dynamicFlag) || sim->force.x!=0 || sim->force.z!=0 ||
             sim->torque.x!=0 || sim->torque.y!=0 || sim->torque.z!=0) nodes[i].invalid=true;
     }
     for(int k=0;k<B3_GRAPH_COLOR_COUNT-1;++k)
@@ -248,6 +274,12 @@ static void b3EvaluateSupportChainsTask(int start,int end,int workerIndex,void* 
         bool stationary=true, tilted=false;
         for(int j=i;j>=0;j=nodes[j].lower)
         {
+#ifdef BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS
+            // The exact aligned equilibrium above proves zero angular
+            // velocity and zero torque, hence zero gyroscopic acceleration.
+            // Do not broaden the tilted sticking or moving pressure models.
+            if ( ctx->sims[j].flags & b3_enableGyroscopicTorque ) { stationary=false; break; }
+#endif
             if(nodes[j].invalid || nodes[j].lower==-2 || !b3AxialIsZero(ctx->states[j].linearVelocity) || !b3AxialIsZero(ctx->states[j].angularVelocity)){stationary=false;break;}
             tilted|=!b3AxialIsZero(ctx->sims[j].transform.q.v);
         }
@@ -262,6 +294,9 @@ static void b3EvaluateSupportChainsTask(int start,int end,int workerIndex,void* 
         {
             if(nodes[j].invalid || nodes[j].lower==-2){ok=false;break;}
             b3BodySim* sim=ctx->sims+j;
+#ifdef BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS
+            if ( sim->flags & b3_enableGyroscopicTorque ) { ok=false; break; }
+#endif
             if(!ok || !b3SupportBoxEligible(world,sim,&cached)){ok=false;break;}
             double force=-(sim->force.y+sim->gravityScale*gravity.y/sim->invMass);
             if(!(force>=0) || !isfinite(force)){ok=false;break;}

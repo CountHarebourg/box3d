@@ -1237,6 +1237,16 @@ static void b3EndStep( b3World* world )
 	b3TracyCFrame;
 }
 
+#if defined(BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS) || defined(BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS)
+// Keep a nonempty batch when an all-exact solve only needs to join a
+// deferred tree task. Both the push and pull drivers use count == 0
+// as the end-of-step sentinel.
+static void b3EmptySolveTask( void* context )
+{
+	B3_UNUSED( context );
+}
+#endif
+
 static b3TaskBatch b3AdvanceStep( b3World* world )
 {
 	b3StepContext* context = world->stepContext;
@@ -1300,6 +1310,12 @@ static b3TaskBatch b3AdvanceStep( b3World* world )
 							if ( context->treeLaunched )
 							{
 								context->joinTree = true;
+#if defined(BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS) || defined(BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS)
+								if ( context->batchTaskCount == 0 )
+								{
+									b3AddTask( context, b3_taskSolver, b3EmptySolveTask, NULL );
+								}
+#endif
 							}
 							else
 							{
