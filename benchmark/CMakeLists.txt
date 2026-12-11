@@ -112,3 +112,11 @@ if (BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS)
     endif()
     target_link_libraries(stationary_gyro_checks PRIVATE box3d)
 endif()
+
+# Public-API chain and existing humanoid impact holdouts.
+add_executable(ragdoll_stability ragdoll_stability.cpp)
+set_target_properties(ragdoll_stability PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+if (BOX3D_COMPILE_WARNING_AS_ERROR)
+    set_target_properties(ragdoll_stability PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+endif()
+target_link_libraries(ragdoll_stability PRIVATE box3d shared)
