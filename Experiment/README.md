@@ -20,6 +20,12 @@ This is a coupled anchor refinement, not a complete replacement for the
 constraint solver. Angular constraints, limits, motors, contacts and CCD
 remain native.
 
+The first adapter assembles a dense effective-mass matrix for both backends;
+CG currently applies that dense matrix through its operator callback. LDLᵀ
+also uses dense storage and cubic factorization. The 16-joint cap is a safety
+limit, not a scalability claim. This version is for correctness comparison
+and measurement; it is not yet the sparse, linear-time large-island design.
+
 ## Conservative eligibility and fallback
 
 An island is rejected and remains entirely on the native path if it has
