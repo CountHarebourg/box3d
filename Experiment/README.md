@@ -84,6 +84,8 @@ python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stabilit
 python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-ldlt/bin/experiment_ragdoll_stability --output build/experiment-ldlt/ragdoll-ldlt.json
 ```
 
-Use the same compiler, Release configuration, machine and run conditions for
-paired timing. Do not use the humanoid contact case to claim adapter coverage:
+The comparator also fails chain accuracy cases if the adapter never solves an
+eligible island or if any chain island falls back. Use the same compiler,
+Release configuration, machine and run conditions for paired timing. Do not
+use the humanoid contact case to claim adapter coverage:
 its fallback is intentional until a contact-coupled system is implemented.
