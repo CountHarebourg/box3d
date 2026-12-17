@@ -317,6 +317,17 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		}
 		inverseDiagonal[i] = 1.0f / diagonal;
 		solution[i] = 0.0f;
+		for ( int j = i + 1; j < dimension; ++j )
+		{
+			float aij = matrix[(size_t)i * dimension + j];
+			float aji = matrix[(size_t)j * dimension + i];
+			float scale = fmaxf( 1.0f, fmaxf( fabsf( aij ), fabsf( aji ) ) );
+			if ( !b3ExperimentIsFinite( aij ) || !b3ExperimentIsFinite( aji ) ||
+				 fabsf( aij - aji ) > 1.0e-5f * scale )
+			{
+				return false;
+			}
+		}
 	}
 
 	b3ExperimentLinearStats stats;
