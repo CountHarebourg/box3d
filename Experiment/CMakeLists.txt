@@ -74,6 +74,9 @@ set_target_properties(experiment_human PROPERTIES
 
 add_executable(experiment_linear_solver_checks linear_solver_checks.c linear_solver.c)
 target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+	target_link_libraries(experiment_linear_solver_checks PRIVATE m)
+endif()
 set_target_properties(experiment_linear_solver_checks PROPERTIES
 	C_STANDARD 17
 	C_STANDARD_REQUIRED YES
