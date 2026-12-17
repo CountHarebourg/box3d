@@ -9,7 +9,7 @@ import statistics
 import subprocess
 
 TIMING = ("median_us", "mean_us", "p95_us")
-CONFIG = ("scene", "ratio", "copies", "workers", "steps", "speed", "soft", "substeps", "timing_only", "no_ccd")
+CONFIG = ("backend", "solver_attempted_islands", "solver_eligible_islands", "solver_solved_islands", "solver_fallback_islands", "solver_total_iterations", "solver_max_relative_residual", "scene", "ratio", "copies", "workers", "steps", "speed", "soft", "substeps", "timing_only", "no_ccd")
 
 
 def invoke(executable, args):
