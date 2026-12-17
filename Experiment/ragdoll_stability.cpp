@@ -3,6 +3,7 @@
 // shared/human.c definition, not a simplified visual-only representation.
 #include <box3d/box3d.h>
 #include "human.h"
+#include "articulated_tree_solver.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -183,6 +184,7 @@ int main( int argc, char** argv )
         else return 2;
     }
     if ( substeps<1 || scene<0 || ratio<0 || copies<1 || workers<1 || steps<1 || speed<1 || (!ratio && scene!=2) || (soft && scene==2) ) return 2;
+    b3ExperimentResetArticulatedStats();
     Trial trial(scene,ratio,copies,workers,float(speed),soft,noCCD);
     double peak=0, sumSq=0, final=0, late=0, peakSpeed=0, energy=0, peakEnergy=0, momentumError=0;
     double peakSpherical=0,peakRevolute=0,peakConeViolation=0,peakTwistViolation=0,peakHingeMisalignment=0;
@@ -253,10 +255,18 @@ int main( int argc, char** argv )
     }
     double total=0; for (double t:times) total+=t;
     std::sort(times.begin(),times.end());
-    std::printf("{\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,\"no_ccd\":%d,"
+    auto solverStats = b3ExperimentGetArticulatedStats();
+#if defined(BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
+    const char* backend = "CG";
+#else
+    const char* backend = "LDLT";
+#endif
+    std::printf("{\"backend\":\"%s\",\"solver_attempted_islands\":%llu,\"solver_eligible_islands\":%llu,\"solver_solved_islands\":%llu,\"solver_fallback_islands\":%llu,\"solver_total_iterations\":%llu,\"solver_max_relative_residual\":%.9g,"
+        "\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,\"no_ccd\":%d,"
         "\"peak_stretch\":%.9g,\"rms_stretch\":%.9g,\"final_stretch\":%.9g,\"late_stretch\":%.9g,\"peak_spherical\":%.9g,\"peak_revolute\":%.9g,\"peak_frame\":%d,\"peak_cone_violation_rad\":%.9g,\"peak_twist_violation_rad\":%.9g,\"peak_hinge_misalignment_rad\":%.9g,"
         "\"peak_speed\":%.9g,\"peak_energy\":%.9g,\"final_energy\":%.9g,\"momentum_error\":%.9g,\"escaped_body_frames\":%d,\"wall_crossed_body_frames\":%d,"
-        "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),int(noCCD),peak,
+        "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",backend,solverStats.attemptedIslands,solverStats.eligibleIslands,solverStats.solvedIslands,
+        solverStats.fallbackIslands,solverStats.totalIterations,solverStats.maximumRelativeResidual,scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),int(noCCD),peak,
         std::sqrt(sumSq/std::max<size_t>(1,samples)),final,late,peakSpherical,peakRevolute,peakFrame,peakConeViolation,peakTwistViolation,peakHingeMisalignment,peakSpeed,peakEnergy,energy,momentumError,escaped,wallCrossed,
         times[times.size()/2],total/times.size(),times[(times.size()-1)*95/100]);
 }
