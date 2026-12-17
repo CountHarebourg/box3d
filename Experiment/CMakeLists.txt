@@ -23,7 +23,10 @@ endif()
 # replaced by the Experiment copy. Production src/ files remain untouched.
 file(GLOB BOX3D_EXPERIMENT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
 list(REMOVE_ITEM BOX3D_EXPERIMENT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../src/solver.c")
-list(APPEND BOX3D_EXPERIMENT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/solver.c")
+list(APPEND BOX3D_EXPERIMENT_SOURCES
+	"${CMAKE_CURRENT_SOURCE_DIR}/engine/solver.c"
+	"${CMAKE_CURRENT_SOURCE_DIR}/linear_solver.c"
+)
 
 add_library(box3d_experiment STATIC ${BOX3D_EXPERIMENT_SOURCES})
 target_include_directories(box3d_experiment
@@ -40,8 +43,18 @@ if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
 else()
 	target_compile_definitions(box3d_experiment PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT)
 endif()
-target_compile_definitions(box3d_experiment PRIVATE ${BOX3D_SIMD_DEFINITIONS})
-target_compile_options(box3d_experiment PRIVATE ${BOX3D_SIMD_OPTIONS})
+set(BOX3D_EXPERIMENT_SIMD_DEFINITIONS "")
+set(BOX3D_EXPERIMENT_SIMD_OPTIONS "")
+if (BOX3D_DISABLE_SIMD)
+	set(BOX3D_EXPERIMENT_SIMD_DEFINITIONS BOX3D_DISABLE_SIMD)
+elseif (EMSCRIPTEN)
+	set(BOX3D_EXPERIMENT_SIMD_OPTIONS -msimd128 -msse2)
+endif()
+target_compile_definitions(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_DEFINITIONS})
+target_compile_options(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_OPTIONS})
+if (BOX3D_DOUBLE_PRECISION)
+	target_compile_definitions(box3d_experiment PUBLIC BOX3D_DOUBLE_PRECISION)
+endif()
 if (BOX3D_COMPILE_WARNING_AS_ERROR)
 	set_target_properties(box3d_experiment PROPERTIES COMPILE_WARNING_AS_ERROR ON)
 endif()
