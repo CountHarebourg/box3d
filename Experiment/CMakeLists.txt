@@ -3,19 +3,89 @@ project(box3d_solver_experiment LANGUAGES C CXX)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-# Build the repository's normal engine as a dependency, without modifying its
-# source list, solver selection, or public API.
+# Reuse the repository's top-level configuration and compiler feature selection.
+# The ordinary engine target is not linked into this experiment.
 set(BOX3D_SAMPLES OFF CACHE BOOL "" FORCE)
 set(BOX3D_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(BOX3D_UNIT_TESTS OFF CACHE BOOL "" FORCE)
 set(BOX3D_DOCS OFF CACHE BOOL "" FORCE)
 add_subdirectory(.. box3d)
+set_target_properties(box3d PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
-# The copied ragdoll benchmark uses the repository's shared humanoid definition.
-add_subdirectory(../shared shared)
+set(BOX3D_EXPERIMENTAL_JOINT_BACKEND "CG" CACHE STRING "Articulated experiment backend (CG or LDLT)")
+set_property(CACHE BOX3D_EXPERIMENTAL_JOINT_BACKEND PROPERTY STRINGS CG LDLT)
+if (NOT BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG" AND
+	NOT BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "LDLT")
+	message(FATAL_ERROR "BOX3D_EXPERIMENTAL_JOINT_BACKEND must be CG or LDLT")
+endif()
+
+# Compile a private copy of the engine with only its solver translation unit
+# replaced by the Experiment copy. Production src/ files remain untouched.
+file(GLOB BOX3D_EXPERIMENT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
+list(REMOVE_ITEM BOX3D_EXPERIMENT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../src/solver.c")
+list(APPEND BOX3D_EXPERIMENT_SOURCES
+	"${CMAKE_CURRENT_SOURCE_DIR}/engine/solver.c"
+	"${CMAKE_CURRENT_SOURCE_DIR}/linear_solver.c"
+)
+
+add_library(box3d_experiment STATIC ${BOX3D_EXPERIMENT_SOURCES})
+target_include_directories(box3d_experiment
+	PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../include"
+	PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+)
+set_target_properties(box3d_experiment PROPERTIES
+	C_STANDARD 17
+	C_STANDARD_REQUIRED YES
+	C_EXTENSIONS YES
+)
+if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
+	target_compile_definitions(box3d_experiment PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
+else()
+	target_compile_definitions(box3d_experiment PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT)
+endif()
+set(BOX3D_EXPERIMENT_SIMD_DEFINITIONS "")
+set(BOX3D_EXPERIMENT_SIMD_OPTIONS "")
+if (BOX3D_DISABLE_SIMD)
+	set(BOX3D_EXPERIMENT_SIMD_DEFINITIONS BOX3D_DISABLE_SIMD)
+elseif (EMSCRIPTEN)
+	set(BOX3D_EXPERIMENT_SIMD_OPTIONS -msimd128 -msse2)
+endif()
+target_compile_definitions(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_DEFINITIONS})
+target_compile_options(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_OPTIONS})
+if (MSVC)
+	if (CMAKE_C_COMPILER_ID STREQUAL "Clang")
+		target_compile_options(box3d_experiment PRIVATE /W4 -Wmissing-prototypes)
+	else()
+		target_compile_options(box3d_experiment PRIVATE /Wall /wd4820 /wd5045 /wd4061 /wd4711 /wd4710)
+	endif()
+elseif (MINGW OR APPLE OR UNIX)
+	target_compile_options(box3d_experiment PRIVATE -Wmissing-prototypes -Wall -Wextra -pedantic -Wno-unused-value)
+endif()
+if (BOX3D_DOUBLE_PRECISION)
+	target_compile_definitions(box3d_experiment PUBLIC BOX3D_DOUBLE_PRECISION)
+endif()
+if (BOX3D_COMPILE_WARNING_AS_ERROR)
+	set_target_properties(box3d_experiment PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+endif()
+if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+	target_link_libraries(box3d_experiment PUBLIC m)
+endif()
+
+# The humanoid benchmark needs only shared/human.c, not the entire shared library.
+add_library(experiment_human STATIC ../shared/human.c)
+target_include_directories(experiment_human PUBLIC ../shared)
+target_link_libraries(experiment_human PUBLIC box3d_experiment)
+set_target_properties(experiment_human PROPERTIES
+	C_STANDARD 17
+	C_STANDARD_REQUIRED YES
+	C_EXTENSIONS NO
+)
 
 add_executable(experiment_linear_solver_checks linear_solver_checks.c linear_solver.c)
-target_include_directories(experiment_linear_solver_checks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+	target_link_libraries(experiment_linear_solver_checks PRIVATE m)
+endif()
 set_target_properties(experiment_linear_solver_checks PROPERTIES
 	C_STANDARD 17
 	C_STANDARD_REQUIRED YES
@@ -23,16 +93,21 @@ set_target_properties(experiment_linear_solver_checks PROPERTIES
 )
 
 add_executable(experiment_ragdoll_stability ragdoll_stability.cpp)
-target_include_directories(experiment_ragdoll_stability PRIVATE ../shared)
+target_include_directories(experiment_ragdoll_stability PRIVATE ../shared engine)
+if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
+	target_compile_definitions(experiment_ragdoll_stability PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
+else()
+	target_compile_definitions(experiment_ragdoll_stability PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT)
+endif()
 set_target_properties(experiment_ragdoll_stability PROPERTIES
 	CXX_STANDARD 17
 	CXX_STANDARD_REQUIRED YES
 	CXX_EXTENSIONS NO
 )
-target_link_libraries(experiment_ragdoll_stability PRIVATE box3d shared)
+target_link_libraries(experiment_ragdoll_stability PRIVATE box3d_experiment experiment_human)
 
 if (BOX3D_COMPILE_WARNING_AS_ERROR)
-	set_target_properties(experiment_linear_solver_checks experiment_ragdoll_stability PROPERTIES
+	set_target_properties(experiment_linear_solver_checks experiment_ragdoll_stability experiment_human PROPERTIES
 		COMPILE_WARNING_AS_ERROR ON
 	)
 endif()
