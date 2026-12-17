@@ -2,13 +2,13 @@
 setlocal EnableExtensions EnableDelayedExpansion
 title Box3D - CG / LDLT Experiment Runner
 
-rem This file lives in Experiment\\. The repository root is its parent.
+rem This file lives in Experiment\. The repository root is its parent.
 set "EXP=%~dp0"
 for %%I in ("%EXP%..") do set "REPO=%%~fI"
 set "BUILD=%EXP%_build"
 set "OUT=%EXP%Box3DExperimentResults"
 set "ZIP=%EXP%Box3DExperimentResults.zip"
-set "LOG=%OUT%\\run.log"
+set "LOG=%OUT%\run.log"
 set "FAILED=0"
 set "STAGE=Starting"
 
@@ -33,7 +33,7 @@ if not exist "%OUT%" (
 
 rem Capture machine and toolchain details for reproducibility.
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "$os=Get-CimInstance Win32_OperatingSystem; $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; [ordered]@{Computer=$env:COMPUTERNAME;OS=$os.Caption;OSVersion=$os.Version;CPU=$cpu.Name;LogicalProcessors=$env:NUMBER_OF_PROCESSORS;Date=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -Encoding UTF8 '%OUT%\\machine.json'" >> "%LOG%" 2>&1
+ "$os=Get-CimInstance Win32_OperatingSystem; $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; [ordered]@{Computer=$env:COMPUTERNAME;OS=$os.Caption;OSVersion=$os.Version;CPU=$cpu.Name;LogicalProcessors=$env:NUMBER_OF_PROCESSORS;Date=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -Encoding UTF8 '%OUT%\machine.json'" >> "%LOG%" 2>&1
 
 where cmake >nul 2>&1
 if errorlevel 1 (
@@ -63,7 +63,7 @@ set "STAGE=Recording tool versions"
   git -C "%REPO%" status --short
 ) >> "%LOG%" 2>&1
 
-if not exist "%REPO%\\CMakeLists.txt" (
+if not exist "%REPO%\CMakeLists.txt" (
   echo ERROR: Repository root not found. Keep this BAT inside the repository's Experiment folder.
   >> "%LOG%" echo ERROR: root CMakeLists.txt missing
   goto :package
@@ -73,17 +73,17 @@ if not exist "%BUILD%" mkdir "%BUILD%"
 
 echo [1/7] Configure native baseline...
 set "STAGE=Configure native baseline"
-cmake -S "%REPO%" -B "%BUILD%\\native" -DCMAKE_BUILD_TYPE=Release -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
+cmake -S "%REPO%" -B "%BUILD%\native" -DCMAKE_BUILD_TYPE=Release -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 echo [2/7] Build native baseline...
 set "STAGE=Build native baseline"
-cmake --build "%BUILD%\\native" --config Release --target ragdoll_stability --parallel >> "%LOG%" 2>&1
+cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
 set "NATIVE_EXE="
-for /r "%BUILD%\\native" %%F in (ragdoll_stability.exe) do set "NATIVE_EXE=%%F"
+for /r "%BUILD%\native" %%F in (ragdoll_stability.exe) do set "NATIVE_EXE=%%F"
 if not defined NATIVE_EXE (
-  for /r "%BUILD%\\native" %%F in (ragdoll_stability) do set "NATIVE_EXE=%%F"
+  for /r "%BUILD%\native" %%F in (ragdoll_stability) do set "NATIVE_EXE=%%F"
 )
 if not defined NATIVE_EXE (
   set "STAGE=Locate native benchmark executable"
@@ -94,24 +94,24 @@ if not defined NATIVE_EXE (
 
 echo [3/7] Configure and build CG...
 set "STAGE=Configure CG"
-cmake -S "%EXP%" -B "%BUILD%\\cg" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG >> "%LOG%" 2>&1
+cmake -S "%EXP%" -B "%BUILD%\cg" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 set "STAGE=Build CG"
-cmake --build "%BUILD%\\cg" --config Release --parallel >> "%LOG%" 2>&1
+cmake --build "%BUILD%\cg" --config Release --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
 echo [4/7] Configure and build LDLT...
 set "STAGE=Configure LDLT"
-cmake -S "%EXP%" -B "%BUILD%\\ldlt" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT >> "%LOG%" 2>&1
+cmake -S "%EXP%" -B "%BUILD%\ldlt" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 set "STAGE=Build LDLT"
-cmake --build "%BUILD%\\ldlt" --config Release --parallel >> "%LOG%" 2>&1
+cmake --build "%BUILD%\ldlt" --config Release --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
-set "CG_EXE=%BUILD%\\cg\\bin\\experiment_ragdoll_stability.exe"
-set "LDLT_EXE=%BUILD%\\ldlt\\bin\\experiment_ragdoll_stability.exe"
-set "CG_CHECK=%BUILD%\\cg\\bin\\experiment_linear_solver_checks.exe"
-set "LDLT_CHECK=%BUILD%\\ldlt\\bin\\experiment_linear_solver_checks.exe"
+set "CG_EXE=%BUILD%\cg\bin\experiment_ragdoll_stability.exe"
+set "LDLT_EXE=%BUILD%\ldlt\bin\experiment_ragdoll_stability.exe"
+set "CG_CHECK=%BUILD%\cg\bin\experiment_linear_solver_checks.exe"
+set "LDLT_CHECK=%BUILD%\ldlt\bin\experiment_linear_solver_checks.exe"
 if not exist "!CG_EXE!" (
   set "STAGE=Locate CG benchmark"
   echo ERROR: CG benchmark executable missing: !CG_EXE!
@@ -125,35 +125,35 @@ if not exist "!LDLT_EXE!" (
 
 echo [5/7] Run numerical solver checks...
 set "STAGE=CG numerical checks"
-"!CG_CHECK!" > "%OUT%\\cg_linear_checks.txt" 2>&1
+"!CG_CHECK!" > "%OUT%\cg_linear_checks.txt" 2>&1
 if errorlevel 1 goto :failed
 set "STAGE=LDLT numerical checks"
-"!LDLT_CHECK!" > "%OUT%\\ldlt_linear_checks.txt" 2>&1
+"!LDLT_CHECK!" > "%OUT%\ldlt_linear_checks.txt" 2>&1
 if errorlevel 1 goto :failed
 
 echo [6/7] Run direct ragdoll smoke tests...
 set "STAGE=CG spherical chain"
-"!CG_EXE!" 0 100 1 1 360 18 > "%OUT%\\cg_spherical_chain.json" 2>> "%LOG%"
+"!CG_EXE!" 0 100 1 1 360 18 > "%OUT%\cg_spherical_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
 set "STAGE=CG revolute chain"
-"!CG_EXE!" 1 100 1 1 360 18 > "%OUT%\\cg_revolute_chain.json" 2>> "%LOG%"
+"!CG_EXE!" 1 100 1 1 360 18 > "%OUT%\cg_revolute_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
 set "STAGE=LDLT spherical chain"
-"!LDLT_EXE!" 0 100 1 1 360 18 > "%OUT%\\ldlt_spherical_chain.json" 2>> "%LOG%"
+"!LDLT_EXE!" 0 100 1 1 360 18 > "%OUT%\ldlt_spherical_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
 set "STAGE=LDLT revolute chain"
-"!LDLT_EXE!" 1 100 1 1 360 18 > "%OUT%\\ldlt_revolute_chain.json" 2>> "%LOG%"
+"!LDLT_EXE!" 1 100 1 1 360 18 > "%OUT%\ldlt_revolute_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
 
 echo [7/7] Run full paired ragdoll comparison (6 repeats)...
 set "STAGE=Full CG versus native comparison"
-python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --repeats 6 --output "%OUT%\\comparison_cg.json" >> "%OUT%\\comparison_cg.txt" 2>&1
+python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
 if errorlevel 1 (
   set "FAILED=1"
   >> "%LOG%" echo WARNING: CG comparison reported regressions or target failures. See comparison_cg.txt and comparison_cg.json.
 )
 set "STAGE=Full LDLT versus native comparison"
-python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --repeats 6 --output "%OUT%\\comparison_ldlt.json" >> "%OUT%\\comparison_ldlt.txt" 2>&1
+python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
 if errorlevel 1 (
   set "FAILED=1"
   >> "%LOG%" echo WARNING: LDLT comparison reported regressions or target failures. See comparison_ldlt.txt and comparison_ldlt.json.
@@ -178,7 +178,7 @@ echo The diagnostic ZIP will still be created.
 rem Always replace the one ZIP beside this BAT. Never include build directories.
 if exist "%ZIP%" del /f /q "%ZIP%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "Compress-Archive -Path '%OUT%\\*' -DestinationPath '%ZIP%' -CompressionLevel Optimal -Force" >> "%LOG%" 2>&1
+ "Compress-Archive -Path '%OUT%\*' -DestinationPath '%ZIP%' -CompressionLevel Optimal -Force" >> "%LOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: Could not create results ZIP. See "%LOG%".
   pause
@@ -197,7 +197,7 @@ echo   ZIP: "%ZIP%"
 echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
-echo Build cache is retained under Experiment\\_build for faster reruns.
+echo Build cache is retained under Experiment\_build for faster reruns.
 echo.
 pause
 exit /b %FAILED%
