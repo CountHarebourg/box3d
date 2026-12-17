@@ -50,9 +50,15 @@ Run the numerical backend checks:
 ./build/experiment/bin/experiment_linear_solver_checks
 ```
 
-To build the untouched repository benchmark for a paired comparison, configure a
-separate native build with `-DBOX3D_BENCHMARKS=ON` and build target
-`ragdoll_stability`. Then compare it with the isolated copy:
+Build the original benchmark in a separate directory from the same checkout
+and compiler configuration:
+
+```sh
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF
+cmake --build build/native --config Release --target ragdoll_stability --parallel
+```
+
+Then compare it with the isolated copy:
 
 ```sh
 python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment/bin/experiment_ragdoll_stability --output build/experiment/ragdoll-copy-check.json
