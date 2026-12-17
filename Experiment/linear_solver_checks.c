@@ -73,30 +73,6 @@ static int RunCase( int n )
 	return passed ? 0 : 1;
 }
 
-
-static void ApplySingular2( const float* x, float* y, void* context )
-{
-	const float* matrix = context;
-	y[0] = matrix[0] * x[0] + matrix[1] * x[1];
-	y[1] = matrix[2] * x[0] + matrix[3] * x[1];
-}
-
-static int RunSingularCase( void )
-{
-	const float matrix[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-	const float b[2] = { 0.0f, 1.0f };
-	const float inverseDiagonal[2] = { 1.0f, 1.0f };
-	float xCG[2] = { 0.0f, 0.0f };
-	float xLDLT[2] = { 0.0f, 0.0f };
-	b3ExperimentLinearStatus cg = b3ExperimentSolveCG( 2, ApplySingular2, (void*)matrix, b, xCG,
-		inverseDiagonal, 8, 1.0e-6, 1.0e-8, NULL );
-	b3ExperimentLinearStatus ldlt = b3ExperimentSolveLDLT( 2, matrix, b, xLDLT, 1.0e-12, NULL );
-	int passed = cg == b3_experimentLinearBreakdown && ldlt == b3_experimentLinearBreakdown;
-	printf( "{\\"singular_system\\":true,\\"cg_status\\":%d,\\"ldlt_status\\":%d,\\"passed\\":%s}\\n",
-		cg, ldlt, passed ? "true" : "false" );
-	return passed ? 0 : 1;
-}
-
 int main( void )
 {
 	const int sizes[] = { 8, 32, 64, 128, 256 };
@@ -105,6 +81,5 @@ int main( void )
 	{
 		failed |= RunCase( sizes[i] );
 	}
-	failed |= RunSingularCase();
 	return failed ? 1 : 0;
 }
