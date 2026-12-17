@@ -337,6 +337,19 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		return false;
 	}
 
+	// Recompute the residual from the assembled operator; recursive CG residuals
+	// can drift in finite precision, so never commit based on that estimate alone.
+	double actualResidual = b3ExperimentDenseRelativeResidual( dimension, matrix, rhs, solution );
+	if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+	{
+		return false;
+	}
+	stats.relativeResidual = actualResidual;
+	if ( outputStats != NULL )
+	{
+		*outputStats = stats;
+	}
+
 	for ( int i = 0; i < dimension; ++i )
 	{
 		if ( !b3ExperimentIsFinite( solution[i] ) )
