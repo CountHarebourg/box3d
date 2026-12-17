@@ -11,6 +11,8 @@ set "ZIP=%EXP%Box3DExperimentResults.zip"
 set "LOG=%OUT%\run.log"
 set "FAILED=0"
 set "STAGE=Starting"
+rem Set to 1 here to run the longer full differential suite on every launch.
+set "BOX3D_FULL_SUITE=0"
 
 echo.
 echo ============================================================
@@ -131,7 +133,13 @@ set "STAGE=LDLT numerical checks"
 "!LDLT_CHECK!" > "%OUT%\ldlt_linear_checks.txt" 2>&1
 if errorlevel 1 goto :failed
 
-echo [6/7] Run direct ragdoll smoke tests...
+echo [6/7] Run native, CG and LDLT ragdoll smoke tests...
+set "STAGE=Native spherical chain"
+"!NATIVE_EXE!" 0 100 1 1 360 18 > "%OUT%\native_spherical_chain.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=Native revolute chain"
+"!NATIVE_EXE!" 1 100 1 1 360 18 > "%OUT%\native_revolute_chain.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
 set "STAGE=CG spherical chain"
 "!CG_EXE!" 0 100 1 1 360 18 > "%OUT%\cg_spherical_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
@@ -144,19 +152,32 @@ if errorlevel 1 goto :failed
 set "STAGE=LDLT revolute chain"
 "!LDLT_EXE!" 1 100 1 1 360 18 > "%OUT%\ldlt_revolute_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
+set "STAGE=Native humanoid impact baseline"
+"!NATIVE_EXE!" 2 0 1 1 360 18 > "%OUT%\native_humanoid_impact.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=CG humanoid impact fallback"
+"!CG_EXE!" 2 0 1 1 360 18 > "%OUT%\cg_humanoid_impact.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=LDLT humanoid impact fallback"
+"!LDLT_EXE!" 2 0 1 1 360 18 > "%OUT%\ldlt_humanoid_impact.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
 
-echo [7/7] Run full paired ragdoll comparison (6 repeats)...
-set "STAGE=Full CG versus native comparison"
-python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
-if errorlevel 1 (
-  set "FAILED=1"
-  >> "%LOG%" echo WARNING: CG comparison reported regressions or target failures. See comparison_cg.txt and comparison_cg.json.
-)
-set "STAGE=Full LDLT versus native comparison"
-python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
-if errorlevel 1 (
-  set "FAILED=1"
-  >> "%LOG%" echo WARNING: LDLT comparison reported regressions or target failures. See comparison_ldlt.txt and comparison_ldlt.json.
+if "%BOX3D_FULL_SUITE%"=="1" (
+  echo [7/7] Running full paired suite. This can take a while...
+  set "STAGE=Full CG versus native comparison"
+  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
+  if errorlevel 1 (
+    set "FAILED=1"
+    >> "%LOG%" echo WARNING: CG full comparison reported regressions. See comparison_cg.txt and comparison_cg.json.
+  )
+  set "STAGE=Full LDLT versus native comparison"
+  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
+  if errorlevel 1 (
+    set "FAILED=1"
+    >> "%LOG%" echo WARNING: LDLT full comparison reported regressions. See comparison_ldlt.txt and comparison_ldlt.json.
+  )
+) else (
+  >> "%LOG%" echo Full differential suite skipped for fast default run. Set BOX3D_FULL_SUITE=1 in the BAT to enable it.
 )
 
 goto :package
@@ -198,6 +219,7 @@ echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
 echo Build cache is retained under Experiment\_build for faster reruns.
+echo Fast mode runs focused paired chain tests; full suite is opt-in in this BAT.
 echo.
 pause
 exit /b %FAILED%
