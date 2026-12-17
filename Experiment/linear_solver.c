@@ -292,7 +292,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	double rhsNormSquared = b3ExperimentDot( n, b, b );
 	double relativeResidual = b3ExperimentDenseRelativeResidual( n, matrix, b, x );
 	double finalResidual = relativeResidual * fmax( sqrt( rhsNormSquared ), 1.0 );
-	b3ExperimentSetStats( stats, n, sqrt( rhsNormSquared ), finalResidual );
+	b3ExperimentSetStats( stats, n, fmax( sqrt( rhsNormSquared ), 1.0 ), finalResidual );
 	free( factor );
 	free( diagonal );
 	free( rhs );
