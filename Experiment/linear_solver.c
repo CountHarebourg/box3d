@@ -116,7 +116,9 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		apply( p, ap, context );
 		double pAp = b3ExperimentDot( n, p, ap );
 		double pNormSquared = b3ExperimentDot( n, p, p );
-		if ( !b3ExperimentFinite( pAp ) || pAp <= DBL_EPSILON * fmax( 1.0, pNormSquared ) )
+		double apNormSquared = b3ExperimentDot( n, ap, ap );
+		double breakdownFloor = DBL_EPSILON * sqrt( fmax( 0.0, pNormSquared * apNormSquared ) );
+		if ( !b3ExperimentFinite( pAp ) || !b3ExperimentFinite( apNormSquared ) || pAp <= breakdownFloor )
 		{
 			b3ExperimentSetStats( stats, iteration, initialResidual, residual );
 			free( work );
