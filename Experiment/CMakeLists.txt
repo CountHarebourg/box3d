@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(box3d_solver_experiment LANGUAGES C CXX)
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 # Build the repository's normal engine as a dependency, without modifying its
 # source list, solver selection, or public API.
 set(BOX3D_SAMPLES OFF CACHE BOOL "" FORCE)
