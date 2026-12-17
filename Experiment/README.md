@@ -1,5 +1,25 @@
 # Experimental CG / LDLᵀ articulated-joint backend
 
+## One-click Windows test (recommended)
+
+Double-click `RunBox3DExperiment.bat` in this folder. It configures/builds
+the native baseline plus CG and LDLᵀ experiment builds, runs numerical checks,
+and runs matched spherical/revolute chain and humanoid smoke tests.
+
+It creates / overwrites exactly one upload file beside the BAT:
+
+`Experiment/Box3DExperimentResults.zip`
+
+The expanded diagnostics are in `Experiment/Box3DExperimentResults/`.
+Build caches are retained in `Experiment/_build/` so subsequent runs are
+incremental. The default run is the fast focused suite. To run the much longer
+full differential suite, change `BOX3D_FULL_SUITE=0` to `1` near the top of
+the BAT. The ZIP is recreated on every run, including when a build/test fails,
+so the failure log can still be sent back.
+
+Requirements: Windows, Git, CMake 3.22+, a working C/C++ toolchain supported
+by CMake (for example Visual Studio Build Tools), Python 3, and PowerShell.
+
 This experiment is isolated from the production engine. It does not modify
 `src/`, public APIs, or the original benchmark.
 
