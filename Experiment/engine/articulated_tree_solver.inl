@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Experimental coupled anchor solve. Included only by Experiment/engine/solver.c.
 #include "linear_solver.h"
+#include "articulated_tree_solver.h"
 
 #include "body.h"
 #include "island.h"
@@ -23,6 +24,18 @@ enum
 	b3ExperimentTreeMaxJoints = 16,
 	b3ExperimentTreeMaxDofs = 3 * b3ExperimentTreeMaxJoints,
 };
+
+static b3ExperimentArticulatedStats b3ExperimentTreeStats;
+
+void b3ExperimentResetArticulatedStats( void )
+{
+	memset( &b3ExperimentTreeStats, 0, sizeof( b3ExperimentTreeStats ) );
+}
+
+b3ExperimentArticulatedStats b3ExperimentGetArticulatedStats( void )
+{
+	return b3ExperimentTreeStats;
+}
 
 typedef struct b3ExperimentTreeRow
 {
@@ -219,7 +232,7 @@ static void b3ExperimentApplyDense( const float* x, float* y, void* userContext 
 }
 
 static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows, bool useBias,
-	float* solution )
+	float* solution, b3ExperimentLinearStats* outputStats )
 {
 	int dimension = 3 * rowCount;
 	float matrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
@@ -315,6 +328,10 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 #else
 	status = b3ExperimentSolveLDLT( dimension, matrix, rhs, solution, 1.0e-12, &stats );
 #endif
+	if ( outputStats != NULL )
+	{
+		*outputStats = stats;
+	}
 	if ( status != b3_experimentLinearConverged || !b3ExperimentIsFinite( stats.finalResidual ) )
 	{
 		return false;
@@ -332,13 +349,27 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 
 static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island* island, bool useBias )
 {
+	++b3ExperimentTreeStats.attemptedIslands;
 	b3ExperimentTreeRow rows[b3ExperimentTreeMaxJoints];
 	float solution[b3ExperimentTreeMaxDofs];
 	int rowCount = 0;
-	if ( !b3ExperimentGatherTree( context, island, rows, &rowCount, useBias ) ||
-		 !b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution ) )
+	if ( !b3ExperimentGatherTree( context, island, rows, &rowCount, useBias ) )
 	{
+		++b3ExperimentTreeStats.fallbackIslands;
 		return;
+	}
+	++b3ExperimentTreeStats.eligibleIslands;
+	b3ExperimentLinearStats linearStats = { 0 };
+	if ( !b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution, &linearStats ) )
+	{
+		++b3ExperimentTreeStats.fallbackIslands;
+		return;
+	}
+	++b3ExperimentTreeStats.solvedIslands;
+	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
+	if ( linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
+	{
+		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
 	}
 
 	// Commit only after the complete system has converged and all components
