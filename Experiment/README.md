@@ -1,78 +1,89 @@
-# Experimental CG / LDLᵀ joint-solver backend
+# Experimental CG / LDLᵀ articulated-joint backend
 
-This directory is deliberately isolated from the engine. It does not change
-`src/`, the public API, the production solver, or the original benchmark.
+This experiment is isolated from the production engine. It does not modify
+`src/`, public APIs, or the original benchmark.
 
-## Current scope
+## What is connected
 
-- **PCG:** matrix-free preconditioned conjugate gradients with an optional
-  Jacobi inverse diagonal, explicit residual checks, finite-value checks,
-  and breakdown reporting. The operator contract is symmetric positive
-  definite (SPD).
-- **LDLᵀ:** a dense, no-pivot SPD reference solver. It validates symmetry and
-  positive pivots. This is intentionally a correctness/reference backend for
-  small systems, not a scalable sparse factorization and not suitable for
-  indefinite KKT systems.
-- **Numerical checks:** deterministic, ill-conditioned tridiagonal chain
-  systems at increasing sizes. The executable reports residuals, iteration
-  counts and CPU timings.
-- **Ragdoll holdout:** `ragdoll_stability.cpp` and
-  `compare_ragdoll_stability.py` are copied from the articulated-tree
-  research branch so the original benchmark remains untouched.
+The experiment builds a private static copy of the engine. Its only engine
+translation-unit replacement is `engine/solver.c`, which calls the adapter in
+`engine/articulated_tree_solver.inl` after the native joint solve and after
+the native relax stage.
 
-**Important limitation:** the copied ragdoll executable currently runs the
-repository engine's existing solver. The standalone CG/LDLᵀ library is not
-yet connected to Box3D's internal joint constraint assembly. It would be
-misleading to call its ragdoll output a CG/LDLᵀ physics result. This first
-step validates the numerical kernels and preserves an identical ragdoll
-workload ready for the internal adapter in the next step.
+The adapter assembles coupled three-DOF anchor rows for small spherical and
+revolute joint trees. It builds the effective-mass system from the bodies'
+inverse masses and world inverse inertias, solves it with the selected CG or
+LDLᵀ backend, and applies the resulting impulse corrections to the existing
+body velocity state and joint impulse cache.
 
-The next implementation step is an internal constraint-system adapter that
-assembles the active joint rows, maps body Jacobians to a symmetric operator,
-and applies the resulting impulses through the existing body state. It must
-preserve unilateral limits, motors, warm starting, contact coupling and
-CCD semantics; unsupported islands must stay on the native path. Do not
-enable this backend in production until that adapter and the complete
-ragdoll acceptance matrix exist.
+This is a coupled anchor refinement, not a complete replacement for the
+constraint solver. Angular constraints, limits, motors, contacts and CCD
+remain native.
 
-## Build
+## Conservative eligibility and fallback
+
+An island is rejected and remains entirely on the native path if it has
+contacts, loops, unsupported joint types, more than 16 joints, non-default
+joint softness, finite reaction thresholds, kinematic members, or more than
+one fixed root. The first adapter also requires a connected tree with at least
+two joints. It never writes partial impulses when assembly or the linear solve
+fails.
+
+The benchmark JSON reports the selected backend, attempted / eligible /
+solved / fallback island counts, total CG iterations, and maximum reported
+relative residual. A low linear residual alone is not a physics pass:
+ragdoll stretch, angular violations, escapes, energy invariants and paired
+timing still matter.
+
+## Build CG
 
 From the repository root:
 
 ```sh
-cmake -S Experiment -B build/experiment -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON
-cmake --build build/experiment --config Release --parallel
+cmake -S Experiment -B build/experiment-cg -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG
+cmake --build build/experiment-cg --config Release --parallel
 ```
 
-Run the numerical backend checks:
+Run numerical checks and the copied ragdoll cases:
 
 ```sh
-./build/experiment/bin/experiment_linear_solver_checks
+./build/experiment-cg/bin/experiment_linear_solver_checks
+./build/experiment-cg/bin/experiment_ragdoll_stability 0 100 1 1 360 18
+./build/experiment-cg/bin/experiment_ragdoll_stability 1 100 1 1 360 18
+./build/experiment-cg/bin/experiment_ragdoll_stability 2 0 1 1 360 18
 ```
 
-Build the original benchmark in a separate directory from the same checkout
-and compiler configuration:
+## Build LDLᵀ
+
+Use a separate build directory so the two backends cannot be mixed:
+
+```sh
+cmake -S Experiment -B build/experiment-ldlt -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT
+cmake --build build/experiment-ldlt --config Release --parallel
+./build/experiment-ldlt/bin/experiment_ragdoll_stability 0 100 1 1 360 18
+./build/experiment-ldlt/bin/experiment_ragdoll_stability 1 100 1 1 360 18
+```
+
+The humanoid impact scene contains contacts, so it is deliberately routed
+through native fallback in this first adapter. The contact-free spherical and
+revolute chain scenes are the initial adapter validation workloads.
+
+## Compare against native
+
+Build the untouched repository benchmark separately from the repository root:
 
 ```sh
 cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF
 cmake --build build/native --config Release --target ragdoll_stability --parallel
 ```
 
-Then compare it with the isolated copy:
+Compare physics and timing against the native executable:
 
 ```sh
-python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment/bin/experiment_ragdoll_stability --output build/experiment/ragdoll-copy-check.json
+python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-cg/bin/experiment_ragdoll_stability --output build/experiment-cg/ragdoll-cg.json
+python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-ldlt/bin/experiment_ragdoll_stability --output build/experiment-ldlt/ragdoll-ldlt.json
 ```
 
-Run an isolated copy of the existing ragdoll workload (native engine solver):
-
-```sh
-./build/experiment/bin/experiment_ragdoll_stability 0 100 1 1 360 18
-./build/experiment/bin/experiment_ragdoll_stability 2 0 1 1 360 18
-./build/experiment/bin/experiment_ragdoll_stability 2 100 1 1 360 18
-```
-
-Use the copied comparator with the original and experiment executables to
-verify the benchmark duplication is behaviorally identical. The timing
-comparison is meaningful only when both builds use the same compiler,
-configuration, machine and run conditions.
+Use the same compiler, Release configuration, machine and run conditions for
+paired timing. Do not use the humanoid contact case to claim adapter coverage:
+its fallback is intentional until a contact-coupled system is implemented.
