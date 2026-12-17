@@ -32,6 +32,7 @@ add_library(box3d_experiment STATIC ${BOX3D_EXPERIMENT_SOURCES})
 target_include_directories(box3d_experiment
 	PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../include"
 	PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+	"${CMAKE_CURRENT_SOURCE_DIR}"
 )
 set_target_properties(box3d_experiment PROPERTIES
 	C_STANDARD 17
