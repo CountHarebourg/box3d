@@ -50,6 +50,14 @@ Run the numerical backend checks:
 ./build/experiment/bin/experiment_linear_solver_checks
 ```
 
+To build the untouched repository benchmark for a paired comparison, configure a
+separate native build with `-DBOX3D_BENCHMARKS=ON` and build target
+`ragdoll_stability`. Then compare it with the isolated copy:
+
+```sh
+python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment/bin/experiment_ragdoll_stability --output build/experiment/ragdoll-copy-check.json
+```
+
 Run an isolated copy of the existing ragdoll workload (native engine solver):
 
 ```sh
