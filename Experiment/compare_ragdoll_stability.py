@@ -14,7 +14,7 @@ CONFIG = ("backend", "solver_attempted_islands", "solver_eligible_islands", "sol
 
 def invoke(executable, args):
     result = json.loads(subprocess.check_output([str(executable), *map(str, args)], text=True))
-    if any(not math.isfinite(value) for value in result.values()):
+    if any(isinstance(value, (int, float)) and not math.isfinite(value) for value in result.values()):
         raise ValueError("non-finite ragdoll measurement")
     return result
 
