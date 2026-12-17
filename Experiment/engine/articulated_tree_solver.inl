@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: MIT
+// Experimental coupled anchor solve. Included only by Experiment/engine/solver.c.
+#include "linear_solver.h"
+#include "articulated_tree_solver.h"
+
+#include "body.h"
+#include "island.h"
+#include "joint.h"
+#include "physics_world.h"
+#include "solver_set.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if !defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG ) && !defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT )
+#error Select an experimental articulated backend (CG or LDLT).
+#endif
+
+enum
+{
+	b3ExperimentTreeMaxJoints = 16,
+	b3ExperimentTreeMaxDofs = 3 * b3ExperimentTreeMaxJoints,
+};
+
+static b3ExperimentArticulatedStats b3ExperimentTreeStats;
+
+void b3ExperimentResetArticulatedStats( void )
+{
+	memset( &b3ExperimentTreeStats, 0, sizeof( b3ExperimentTreeStats ) );
+}
+
+b3ExperimentArticulatedStats b3ExperimentGetArticulatedStats( void )
+{
+	return b3ExperimentTreeStats;
+}
+
+typedef struct b3ExperimentTreeRow
+{
+	b3JointSim* sim;
+	int index[2];
+	float inverseMass[2];
+	b3Matrix3 inverseInertia[2];
+	b3Vec3 anchor[2];
+	b3Vec3 rhs;
+	b3Vec3 separation;
+	b3Vec3* accumulatedImpulse;
+} b3ExperimentTreeRow;
+
+typedef struct b3ExperimentDenseOperator
+{
+	int dimension;
+	const float* matrix;
+} b3ExperimentDenseOperator;
+
+static bool b3ExperimentIsFinite( double value )
+{
+	return isfinite( value ) != 0;
+}
+
+static b3Matrix3 b3ExperimentTreeResponse( b3Vec3 ri, b3Vec3 rj, float inverseMass, b3Matrix3 inverseInertia )
+{
+	b3Matrix3 response;
+	response.cx = b3Add( b3MulSV( inverseMass, b3Vec3_axisX ),
+		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisX ) ), ri ) );
+	response.cy = b3Add( b3MulSV( inverseMass, b3Vec3_axisY ),
+		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisY ) ), ri ) );
+	response.cz = b3Add( b3MulSV( inverseMass, b3Vec3_axisZ ),
+		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisZ ) ), ri ) );
+	return response;
+}
+
+static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* island,
+	b3ExperimentTreeRow* rows, int* rowCount, bool useBias )
+{
+	b3World* world = context->world;
+	int bodyCount = island->bodies.count;
+	int count = 0;
+	int fixedCount = 0;
+	int parents[b3ExperimentTreeMaxJoints + 1];
+
+	// Contact impulses are not part of this matrix. Never apply this partial
+	// joint solve to a contact-bearing island.
+	if ( island->contacts.count != 0 || bodyCount < 3 ||
+		 bodyCount > b3ExperimentTreeMaxJoints + 1 || island->joints.count < 2 ||
+		 island->joints.count > b3ExperimentTreeMaxJoints )
+	{
+		return false;
+	}
+
+	for ( int i = 0; i < bodyCount; ++i )
+	{
+		parents[i] = i;
+	}
+
+	for ( int i = 0; i < island->joints.count; ++i )
+	{
+		int jointId = island->joints.data[i].jointId;
+		b3Joint* joint = world->joints.data + jointId;
+		if ( joint->type == b3_filterJoint )
+		{
+			continue;
+		}
+		if ( joint->type != b3_sphericalJoint && joint->type != b3_revoluteJoint )
+		{
+			return false;
+		}
+		if ( count == b3ExperimentTreeMaxJoints )
+		{
+			return false;
+		}
+
+		b3JointSim* sim = b3GetJointSim( world, joint );
+		// The first adapter is intentionally limited to the default constraint
+		// softness and joints without reaction-threshold event side effects.
+		if ( sim == NULL || sim->constraintHertz != 60.0f || sim->constraintDampingRatio != 2.0f ||
+			 sim->forceThreshold < FLT_MAX || sim->torqueThreshold < FLT_MAX )
+		{
+			return false;
+		}
+
+		b3ExperimentTreeRow* row = rows + count;
+		row->sim = sim;
+		row->inverseMass[0] = sim->invMassA;
+		row->inverseMass[1] = sim->invMassB;
+		row->inverseInertia[0] = sim->invIA;
+		row->inverseInertia[1] = sim->invIB;
+
+		b3Vec3 frame[2];
+		b3Vec3 deltaCenter;
+		if ( joint->type == b3_sphericalJoint )
+		{
+			b3SphericalJoint* spherical = &sim->sphericalJoint;
+			row->index[0] = spherical->indexA;
+			row->index[1] = spherical->indexB;
+			frame[0] = spherical->frameA.p;
+			frame[1] = spherical->frameB.p;
+			deltaCenter = spherical->deltaCenter;
+			row->accumulatedImpulse = &spherical->linearImpulse;
+		}
+		else
+		{
+			b3RevoluteJoint* revolute = &sim->revoluteJoint;
+			row->index[0] = revolute->indexA;
+			row->index[1] = revolute->indexB;
+			frame[0] = revolute->frameA.p;
+			frame[1] = revolute->frameB.p;
+			deltaCenter = revolute->deltaCenter;
+			row->accumulatedImpulse = &revolute->linearImpulse;
+		}
+
+		const b3BodyState* state[2];
+		int node[2];
+		for ( int endpoint = 0; endpoint < 2; ++endpoint )
+		{
+			b3Body* body = world->bodies.data + joint->edges[endpoint].bodyId;
+			if ( row->index[endpoint] == B3_NULL_INDEX )
+			{
+				if ( body->type != b3_staticBody || ++fixedCount > 1 )
+				{
+					return false;
+				}
+				state[endpoint] = &b3_identityBodyState;
+				node[endpoint] = B3_NULL_INDEX;
+			}
+			else
+			{
+				if ( body->type != b3_dynamicBody || body->islandId != island->islandId ||
+					 body->islandIndex < 0 || body->islandIndex >= bodyCount ||
+					 !( row->inverseMass[endpoint] > 0.0f ) )
+				{
+					return false;
+				}
+				state[endpoint] = context->states + row->index[endpoint];
+				node[endpoint] = body->islandIndex;
+			}
+			row->anchor[endpoint] = b3RotateVector( state[endpoint]->deltaRotation, frame[endpoint] );
+		}
+
+		if ( node[0] != B3_NULL_INDEX && node[1] != B3_NULL_INDEX )
+		{
+			int rootA = node[0];
+			int rootB = node[1];
+			while ( parents[rootA] != rootA ) rootA = parents[rootA];
+			while ( parents[rootB] != rootB ) rootB = parents[rootB];
+			if ( rootA == rootB )
+			{
+				return false;
+			}
+			parents[rootA] = rootB;
+		}
+
+		b3Vec3 velocityA = b3Add( state[0]->linearVelocity, b3Cross( state[0]->angularVelocity, row->anchor[0] ) );
+		b3Vec3 velocityB = b3Add( state[1]->linearVelocity, b3Cross( state[1]->angularVelocity, row->anchor[1] ) );
+		row->rhs = b3Sub( velocityA, velocityB );
+		row->separation = b3Add( b3Add( b3Sub( state[1]->deltaPosition, state[0]->deltaPosition ),
+			b3Sub( row->anchor[1], row->anchor[0] ) ), deltaCenter );
+		if ( useBias )
+		{
+			row->rhs = b3MulSub( row->rhs, sim->constraintSoftness.biasRate, row->separation );
+		}
+		++count;
+	}
+
+	// A connected acyclic tree has exactly V-1 edges after accounting for
+	// the optional fixed root. This excludes disconnected forests and loops.
+	if ( count < 2 || count - fixedCount != bodyCount - 1 )
+	{
+		return false;
+	}
+
+	*rowCount = count;
+	return true;
+}
+
+static void b3ExperimentApplyDense( const float* x, float* y, void* userContext )
+{
+	const b3ExperimentDenseOperator* op = userContext;
+	int n = op->dimension;
+	for ( int i = 0; i < n; ++i )
+	{
+		double sum = 0.0;
+		const float* row = op->matrix + (size_t)i * n;
+		for ( int j = 0; j < n; ++j )
+		{
+			sum += (double)row[j] * x[j];
+		}
+		y[i] = (float)sum;
+	}
+}
+
+static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows, bool useBias,
+	float* solution, b3ExperimentLinearStats* outputStats )
+{
+	int dimension = 3 * rowCount;
+	float matrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
+	float rhs[b3ExperimentTreeMaxDofs];
+	float inverseDiagonal[b3ExperimentTreeMaxDofs];
+	memset( matrix, 0, (size_t)dimension * dimension * sizeof( float ) );
+
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		for ( int j = 0; j < rowCount; ++j )
+		{
+			for ( int endpointI = 0; endpointI < 2; ++endpointI )
+			{
+				for ( int endpointJ = 0; endpointJ < 2; ++endpointJ )
+				{
+					int bodyIdI = endpointI == 0 ? rows[i].sim->bodyIdA : rows[i].sim->bodyIdB;
+					int bodyIdJ = endpointJ == 0 ? rows[j].sim->bodyIdA : rows[j].sim->bodyIdB;
+					if ( bodyIdI != bodyIdJ || rows[i].index[endpointI] == B3_NULL_INDEX ||
+						 rows[j].index[endpointJ] == B3_NULL_INDEX )
+					{
+						continue;
+					}
+
+					b3Matrix3 block = b3ExperimentTreeResponse( rows[i].anchor[endpointI],
+						rows[j].anchor[endpointJ], rows[i].inverseMass[endpointI],
+						rows[i].inverseInertia[endpointI] );
+					float sign = endpointI == endpointJ ? 1.0f : -1.0f;
+					for ( int column = 0; column < 3; ++column )
+					{
+						b3Vec3 value = column == 0 ? block.cx : ( column == 1 ? block.cy : block.cz );
+						for ( int component = 0; component < 3; ++component )
+						{
+							matrix[(size_t)( 3 * i + component ) * dimension + 3 * j + column] +=
+								sign * ( component == 0 ? value.x : ( component == 1 ? value.y : value.z ) );
+						}
+					}
+				}
+			}
+		}
+
+		rhs[3 * i] = rows[i].rhs.x;
+		rhs[3 * i + 1] = rows[i].rhs.y;
+		rhs[3 * i + 2] = rows[i].rhs.z;
+	}
+
+	// Match the native soft-constraint impulse decay for the coupled point rows.
+	if ( useBias )
+	{
+		for ( int i = 0; i < rowCount; ++i )
+		{
+			b3Softness softness = rows[i].sim->constraintSoftness;
+			if ( !( softness.massScale > 0.0f ) )
+			{
+				return false;
+			}
+			float gamma = softness.impulseScale / softness.massScale;
+			if ( !b3ExperimentIsFinite( gamma ) || gamma < 0.0f )
+			{
+				return false;
+			}
+			for ( int r = 0; r < 3; ++r )
+			{
+				double oldImpulseEffect = 0.0;
+				for ( int c = 0; c < 3; ++c )
+				{
+					float value = matrix[(size_t)( 3 * i + r ) * dimension + 3 * i + c];
+					oldImpulseEffect += (double)value * ( c == 0 ? rows[i].accumulatedImpulse->x :
+						( c == 1 ? rows[i].accumulatedImpulse->y : rows[i].accumulatedImpulse->z ) );
+					matrix[(size_t)( 3 * i + r ) * dimension + 3 * i + c] *= 1.0f + gamma;
+				}
+				rhs[3 * i + r] -= (float)( gamma * oldImpulseEffect );
+			}
+		}
+	}
+
+	for ( int i = 0; i < dimension; ++i )
+	{
+		float diagonal = matrix[(size_t)i * dimension + i];
+		if ( !b3ExperimentIsFinite( diagonal ) || diagonal <= 0.0f || !b3ExperimentIsFinite( rhs[i] ) )
+		{
+			return false;
+		}
+		inverseDiagonal[i] = 1.0f / diagonal;
+		solution[i] = 0.0f;
+		for ( int j = i + 1; j < dimension; ++j )
+		{
+			float aij = matrix[(size_t)i * dimension + j];
+			float aji = matrix[(size_t)j * dimension + i];
+			float scale = fmaxf( 1.0f, fmaxf( fabsf( aij ), fabsf( aji ) ) );
+			if ( !b3ExperimentIsFinite( aij ) || !b3ExperimentIsFinite( aji ) ||
+				 fabsf( aij - aji ) > 1.0e-5f * scale )
+			{
+				return false;
+			}
+		}
+	}
+
+	b3ExperimentLinearStats stats;
+	b3ExperimentLinearStatus status;
+#if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
+	b3ExperimentDenseOperator op = { dimension, matrix };
+	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, rhs, solution,
+		inverseDiagonal, 4 * dimension, 1.0e-5, 1.0e-7, &stats );
+#else
+	status = b3ExperimentSolveLDLT( dimension, matrix, rhs, solution, 1.0e-12, &stats );
+#endif
+	if ( outputStats != NULL )
+	{
+		*outputStats = stats;
+	}
+	if ( status != b3_experimentLinearConverged || !b3ExperimentIsFinite( stats.finalResidual ) )
+	{
+		return false;
+	}
+
+	// Recompute the residual from the assembled operator; recursive CG residuals
+	// can drift in finite precision, so never commit based on that estimate alone.
+	double actualResidual = b3ExperimentDenseRelativeResidual( dimension, matrix, rhs, solution );
+	if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+	{
+		return false;
+	}
+	stats.relativeResidual = actualResidual;
+	if ( outputStats != NULL )
+	{
+		*outputStats = stats;
+	}
+
+	for ( int i = 0; i < dimension; ++i )
+	{
+		if ( !b3ExperimentIsFinite( solution[i] ) )
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island* island, bool useBias )
+{
+	++b3ExperimentTreeStats.attemptedIslands;
+	b3ExperimentTreeRow rows[b3ExperimentTreeMaxJoints];
+	float solution[b3ExperimentTreeMaxDofs];
+	int rowCount = 0;
+	if ( !b3ExperimentGatherTree( context, island, rows, &rowCount, useBias ) )
+	{
+		++b3ExperimentTreeStats.fallbackIslands;
+		return;
+	}
+	++b3ExperimentTreeStats.eligibleIslands;
+	b3ExperimentLinearStats linearStats = { 0 };
+	if ( !b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution, &linearStats ) )
+	{
+		++b3ExperimentTreeStats.fallbackIslands;
+		return;
+	}
+	++b3ExperimentTreeStats.solvedIslands;
+	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
+	if ( linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
+	{
+		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
+	}
+
+	// Commit only after the complete system has converged and all components
+	// have passed finite checks. No partial impulse writes on solver failure.
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
+		rows[i].accumulatedImpulse = b3Add( *rows[i].accumulatedImpulse, impulse );
+
+		for ( int endpoint = 0; endpoint < 2; ++endpoint )
+		{
+			int index = rows[i].index[endpoint];
+			if ( index == B3_NULL_INDEX )
+			{
+				continue;
+			}
+			b3BodyState* state = context->states + index;
+			b3Vec3 signedImpulse = endpoint == 0 ? b3Neg( impulse ) : impulse;
+			state->linearVelocity = b3MulAdd( state->linearVelocity, rows[i].inverseMass[endpoint], signedImpulse );
+			state->angularVelocity = b3Add( state->angularVelocity,
+				b3MulMV( rows[i].inverseInertia[endpoint], b3Cross( rows[i].anchor[endpoint], signedImpulse ) ) );
+		}
+	}
+}
+
+static void b3SolveExperimentArticulatedTrees( b3StepContext* context, bool useBias )
+{
+	b3World* world = context->world;
+	// Island topology can be mutated by the split task; do not inspect it then.
+	if ( world->splitIslandId != B3_NULL_INDEX )
+	{
+		return;
+	}
+
+	b3SolverSet* awake = b3GetSolverSet( world, b3_awakeSet );
+	for ( int i = 0; i < awake->islandSims.count; ++i )
+	{
+		const b3Island* island = world->islands.data + awake->islandSims.data[i].islandId;
+		b3ExperimentSolveTreeIsland( context, island, useBias );
+	}
+}
