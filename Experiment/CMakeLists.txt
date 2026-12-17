@@ -81,7 +81,12 @@ set_target_properties(experiment_linear_solver_checks PROPERTIES
 )
 
 add_executable(experiment_ragdoll_stability ragdoll_stability.cpp)
-target_include_directories(experiment_ragdoll_stability PRIVATE ../shared)
+target_include_directories(experiment_ragdoll_stability PRIVATE ../shared engine)
+if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
+	target_compile_definitions(experiment_ragdoll_stability PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
+else()
+	target_compile_definitions(experiment_ragdoll_stability PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT)
+endif()
 set_target_properties(experiment_ragdoll_stability PROPERTIES
 	CXX_STANDARD 17
 	CXX_STANDARD_REQUIRED YES
