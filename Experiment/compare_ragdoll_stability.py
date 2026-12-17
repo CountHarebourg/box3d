@@ -49,6 +49,10 @@ def main():
         result = {name: invoke(path, case) for name, path in builds.items()}
         n, c = result["native"], result["candidate"]
         report["accuracy"].append({"args": case, **result})
+        if c["scene"] in (0, 1) and not c["soft"] and (
+                c["solver_solved_islands"] == 0 or c["solver_fallback_islands"] != 0):
+            report["target_failures"].append(
+                [case, "adapter_coverage", c["solver_solved_islands"], c["solver_fallback_islands"]])
         # No new geometry escape or worse peak/rms/late stretch by >1 mm.
         for metric in ("peak_stretch", "rms_stretch", "late_stretch", "final_stretch",
                        "escaped_body_frames", "wall_crossed_body_frames"):
