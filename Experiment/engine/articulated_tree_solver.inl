@@ -151,7 +151,7 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 			row->accumulatedImpulse = &revolute->linearImpulse;
 		}
 
-		b3BodyState* state[2];
+		const b3BodyState* state[2];
 		int node[2];
 		for ( int endpoint = 0; endpoint < 2; ++endpoint )
 		{
@@ -162,7 +162,7 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 				{
 					return false;
 				}
-				state[endpoint] = (b3BodyState*)&b3_identityBodyState;
+				state[endpoint] = &b3_identityBodyState;
 				node[endpoint] = B3_NULL_INDEX;
 			}
 			else
