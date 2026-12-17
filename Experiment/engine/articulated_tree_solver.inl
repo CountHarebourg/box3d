@@ -330,7 +330,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		}
 	}
 
-	b3ExperimentLinearStats stats;
+	b3ExperimentLinearStats stats = { 0 };
 	b3ExperimentLinearStatus status;
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
 	b3ExperimentDenseOperator op = { dimension, matrix };
