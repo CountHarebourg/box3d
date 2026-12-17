@@ -41,12 +41,14 @@ where cmake >nul 2>&1
 if errorlevel 1 (
   set "STAGE=Checking prerequisites"
   echo ERROR: CMake was not found in PATH. Install CMake and reopen this window.
+  set "FAILED=1"
   >> "%LOG%" echo ERROR: cmake not found
   goto :package
 )
 where python >nul 2>&1
 if errorlevel 1 (
   echo ERROR: Python was not found in PATH. Install Python 3 and enable Add to PATH.
+  set "FAILED=1"
   >> "%LOG%" echo ERROR: python not found
   goto :package
 )
@@ -67,6 +69,7 @@ set "STAGE=Recording tool versions"
 
 if not exist "%REPO%\CMakeLists.txt" (
   echo ERROR: Repository root not found. Keep this BAT inside the repository's Experiment folder.
+  set "FAILED=1"
   >> "%LOG%" echo ERROR: root CMakeLists.txt missing
   goto :package
 )
@@ -110,20 +113,36 @@ set "STAGE=Build LDLT"
 cmake --build "%BUILD%\ldlt" --config Release --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
-set "CG_EXE=%BUILD%\cg\bin\experiment_ragdoll_stability.exe"
-set "LDLT_EXE=%BUILD%\ldlt\bin\experiment_ragdoll_stability.exe"
-set "CG_CHECK=%BUILD%\cg\bin\experiment_linear_solver_checks.exe"
-set "LDLT_CHECK=%BUILD%\ldlt\bin\experiment_linear_solver_checks.exe"
-if not exist "!CG_EXE!" (
+set "CG_EXE="
+set "LDLT_EXE="
+set "CG_CHECK="
+set "LDLT_CHECK="
+for /r "%BUILD%\cg" %%F in (experiment_ragdoll_stability.exe) do set "CG_EXE=%%F"
+for /r "%BUILD%\ldlt" %%F in (experiment_ragdoll_stability.exe) do set "LDLT_EXE=%%F"
+for /r "%BUILD%\cg" %%F in (experiment_linear_solver_checks.exe) do set "CG_CHECK=%%F"
+for /r "%BUILD%\ldlt" %%F in (experiment_linear_solver_checks.exe) do set "LDLT_CHECK=%%F"
+if not defined CG_EXE (
   set "STAGE=Locate CG benchmark"
-  echo ERROR: CG benchmark executable missing: !CG_EXE!
+  echo ERROR: CG benchmark executable missing.
   goto :failed
 )
-if not exist "!LDLT_EXE!" (
+if not defined LDLT_EXE (
   set "STAGE=Locate LDLT benchmark"
-  echo ERROR: LDLT benchmark executable missing: !LDLT_EXE!
+  echo ERROR: LDLT benchmark executable missing.
   goto :failed
 )
+if not defined CG_CHECK (
+  set "STAGE=Locate CG numerical checks"
+  echo ERROR: CG numerical check executable missing.
+  goto :failed
+)
+if not defined LDLT_CHECK (
+  set "STAGE=Locate LDLT numerical checks"
+  echo ERROR: LDLT numerical check executable missing.
+  goto :failed
+)
+>> "%LOG%" echo CG benchmark: !CG_EXE!
+>> "%LOG%" echo LDLT benchmark: !LDLT_EXE!
 
 echo [5/7] Run numerical solver checks...
 set "STAGE=CG numerical checks"
