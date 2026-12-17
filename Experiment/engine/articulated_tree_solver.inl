@@ -116,7 +116,7 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 		// The first adapter is intentionally limited to the default constraint
 		// softness and joints without reaction-threshold event side effects.
 		if ( sim == NULL || sim->constraintHertz != 60.0f || sim->constraintDampingRatio != 2.0f ||
-			 sim->forceThreshold < FLT_MAX || sim->torqueThreshold < FLT_MAX )
+			 sim->forceThreshold != FLT_MAX || sim->torqueThreshold != FLT_MAX )
 		{
 			return false;
 		}
