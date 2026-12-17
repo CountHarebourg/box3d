@@ -22,7 +22,7 @@ endif()
 # Compile a private copy of the engine with only its solver translation unit
 # replaced by the Experiment copy. Production src/ files remain untouched.
 file(GLOB BOX3D_EXPERIMENT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
-list(REMOVE_ITEM BOX3D_EXPERIMENT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../src/solver.c")
+list(FILTER BOX3D_EXPERIMENT_SOURCES EXCLUDE REGEX "src/solver\\.c$")
 list(APPEND BOX3D_EXPERIMENT_SOURCES
 	"${CMAKE_CURRENT_SOURCE_DIR}/engine/solver.c"
 	"${CMAKE_CURRENT_SOURCE_DIR}/linear_solver.c"
