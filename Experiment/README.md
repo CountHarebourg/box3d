@@ -119,11 +119,13 @@ python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stabilit
 
 The fast BAT validates backend identity, requires successful adapter coverage
 for both chain types, rejects unexpected chain fallbacks, and checks the
-reported residual. Both standalone numerical test suites run even if one
-fails; ragdoll smoke tests are skipped until both pass. The numerical unit
-test uses a well-conditioned SPD chain matrix and high-resolution timing;
-CG periodically replaces its recursive residual with a true residual and
-restarts to prevent false convergence. The Windows CI workflow builds both
+reported residual. The standalone numerical test executable exercises CG and LDLT together;
+it runs once after both backend builds. Ragdoll smoke tests are skipped if it
+fails. The numerical unit
+test uses a well-conditioned SPD chain matrix and high-resolution timing,
+plus a near-singular stress case that may fail to converge but must never
+report false convergence. CG periodically replaces its recursive residual
+with a true residual and restarts. The Windows CI workflow builds both
 backends and runs the same numerical and chain-coverage checks. Use the same compiler,
 Release configuration, machine and run conditions for paired timing. Do not
 use the humanoid contact case to claim adapter coverage:
