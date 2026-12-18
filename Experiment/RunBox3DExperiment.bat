@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix12
+echo Runner version: 2026-12-18-fix13
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -203,9 +203,9 @@ python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backen
 if errorlevel 1 goto :failed
 python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2], 'wrong backend: '+str(d.get('backend')); assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'; assert d.get('solver_max_relative_residual',1)<=2e-4, 'residual exceeds acceptance limit'" "%OUT%\ldlt_spherical_chain.json" LDLT >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
-python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'" "%OUT%\cg_revolute_chain.json" >> "%LOG%" 2>&1
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')=='CG', 'wrong backend'; assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'; assert d.get('solver_max_relative_residual',1)<=2e-4, 'residual exceeds acceptance limit'" "%OUT%\cg_revolute_chain.json" >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
-python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'" "%OUT%\ldlt_revolute_chain.json" >> "%LOG%" 2>&1
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')=='LDLT', 'wrong backend'; assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'; assert d.get('solver_max_relative_residual',1)<=2e-4, 'residual exceeds acceptance limit'" "%OUT%\ldlt_revolute_chain.json" >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 set "STAGE=Native humanoid impact baseline"
 "!NATIVE_EXE!" 2 0 1 1 360 18 > "%OUT%\native_humanoid_impact.json" 2>> "%LOG%"
@@ -215,6 +215,11 @@ set "STAGE=CG humanoid impact fallback"
 if errorlevel 1 goto :failed
 set "STAGE=LDLT humanoid impact fallback"
 "!LDLT_EXE!" 2 0 1 1 360 18 > "%OUT%\ldlt_humanoid_impact.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=Verify humanoid native fallback"
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('solver_attempted_islands',0)>0; assert d.get('solver_solved_islands',0)==0; assert d.get('solver_fallback_islands',0)>0" "%OUT%\cg_humanoid_impact.json" >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('solver_attempted_islands',0)>0; assert d.get('solver_solved_islands',0)==0; assert d.get('solver_fallback_islands',0)>0" "%OUT%\ldlt_humanoid_impact.json" >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
 if "%BOX3D_FULL_SUITE%"=="1" (
