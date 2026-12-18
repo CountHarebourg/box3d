@@ -259,7 +259,7 @@ static bool ReferenceBounded( const float* a, const float* b, double* answer )
 
 static int RunExhaustiveReferenceCases( void )
 {
-	enum { N = 6, B = 2, Cases = 128 };
+	enum { N = 6, B = 2, Cases = 384 };
 	int failures = 0;
 	double maxError = 0.0, maxKKT = 0.0;
 	for ( int c = 0; c < Cases; ++c )
@@ -273,11 +273,14 @@ static int RunExhaustiveReferenceCases( void )
 			b[i] = (float)( ( ( c + 11 ) * ( i + 5 ) * 19 + i * i * 7 ) % 97 - 48 ) / 16.0f;
 			for ( int j = 0; j < N; ++j )
 			{
-				double v = i == j ? 1.0 : 0.0;
+				double v = i == j ? ( c < 128 ? 1.0 : 0.25 ) : 0.0;
 				for ( int k = 0; k < N; ++k ) v += (double)r[k * N + i] * r[k * N + j];
 				a[i * N + j] = (float)v;
+				if ( c >= 256 && i != j ) a[i * N + j] = 0.0f;
 			}
 		}
+		// Exact zero-gradient bounds exercise degenerate active sets.
+		if ( c >= 256 ) { b[2] = 0.0f; b[3] = 0.0f; }
 		if ( !ReferenceBounded( a, b, reference ) ) { ++failures; continue; }
 		for ( int backend = 0; backend < 2; ++backend )
 		{
