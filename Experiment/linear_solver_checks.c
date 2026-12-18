@@ -87,10 +87,37 @@ static int RunCase( int n )
 	int passed = cgStatus == b3_experimentLinearConverged && ldltStatus == b3_experimentLinearConverged &&
 		isfinite( cgResidual ) && isfinite( ldltResidual ) && cgResidual < 2.0e-5 && ldltResidual < 2.0e-5;
 
+	// Retain the original nearly singular chain as a stress diagnostic. It is
+	// allowed to hit the iteration limit in float, but it must never report
+	// convergence unless the independently recomputed residual meets tolerance.
+	Tridiagonal stressOp = { n, 2.0001f, -1.0f };
+	for ( int i = 0; i < n; ++i )
+	{
+		dense[(size_t)i * n + i] = stressOp.diagonal;
+		if ( i > 0 ) dense[(size_t)i * n + i - 1] = stressOp.offDiagonal;
+		if ( i + 1 < n ) dense[(size_t)i * n + i + 1] = stressOp.offDiagonal;
+		xCG[i] = 0.0f;
+	}
+	b3ExperimentLinearStats stressStats = { 0 };
+	b3ExperimentLinearStatus stressStatus = b3ExperimentSolveCG( n, ApplyTridiagonal, &stressOp, b, xCG,
+		inverseDiagonal, 4 * n, 1.0e-6, 1.0e-8, &stressStats );
+	double stressResidual = b3ExperimentDenseRelativeResidual( n, dense, b, xCG );
+	double rhsNormSquared = 0.0;
+	for ( int i = 0; i < n; ++i )
+		rhsNormSquared += (double)b[i] * b[i];
+	double rhsNorm = sqrt( rhsNormSquared );
+	double stressTarget = fmax( 1.0e-8, 1.0e-6 * rhsNorm ) / fmax( rhsNorm, 1.0 );
+	int stressHonest = isfinite( stressResidual ) &&
+		( ( stressStatus == b3_experimentLinearConverged && stressResidual <= stressTarget * 1.05 ) ||
+		  ( stressStatus != b3_experimentLinearConverged && stressResidual > stressTarget ) );
+	passed = passed && stressHonest;
+
 	printf( "{\"n\":%d,\"cg_status\":%d,\"cg_iterations\":%d,\"cg_residual\":%.9g,"
 		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_residual\":%.9g,"
-		"\"ldlt_us\":%.3f,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
-		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, passed ? "true" : "false" );
+		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_residual\":%.9g,"
+		"\"cg_stress_no_false_convergence\":%s,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
+		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressResidual,
+		stressHonest ? "true" : "false", passed ? "true" : "false" );
 
 	free( dense ); free( b ); free( xCG ); free( xLDLT ); free( inverseDiagonal );
 	return passed ? 0 : 1;
