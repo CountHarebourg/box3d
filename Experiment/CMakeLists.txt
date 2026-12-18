@@ -118,16 +118,22 @@ set_target_properties(experiment_human PROPERTIES
 	C_EXTENSIONS NO
 )
 
-add_executable(experiment_linear_solver_checks linear_solver_checks.c linear_solver.c)
-target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
-	target_link_libraries(experiment_linear_solver_checks PRIVATE m)
+# This standalone test exercises BOTH CG and LDLT in one executable.
+# Build it only in the CG configuration to avoid compiling/running an identical
+# test binary twice across the two backend build directories.
+if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
+	add_executable(experiment_linear_solver_checks linear_solver_checks.c linear_solver.c)
+	target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+		target_link_libraries(experiment_linear_solver_checks PRIVATE m)
+	endif()
+	set_target_properties(experiment_linear_solver_checks PROPERTIES
+		C_STANDARD 17
+		C_STANDARD_REQUIRED YES
+		C_EXTENSIONS NO
+	)
+	
 endif()
-set_target_properties(experiment_linear_solver_checks PROPERTIES
-	C_STANDARD 17
-	C_STANDARD_REQUIRED YES
-	C_EXTENSIONS NO
-)
 
 add_executable(experiment_ragdoll_stability ragdoll_stability.cpp)
 target_include_directories(experiment_ragdoll_stability PRIVATE ../shared engine)
@@ -144,7 +150,10 @@ set_target_properties(experiment_ragdoll_stability PROPERTIES
 target_link_libraries(experiment_ragdoll_stability PRIVATE experiment_human)
 
 if (BOX3D_COMPILE_WARNING_AS_ERROR)
-	set_target_properties(experiment_linear_solver_checks experiment_ragdoll_stability experiment_human PROPERTIES
+	set_target_properties(experiment_ragdoll_stability experiment_human PROPERTIES
 		COMPILE_WARNING_AS_ERROR ON
 	)
+	if (TARGET experiment_linear_solver_checks)
+		set_target_properties(experiment_linear_solver_checks PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+	endif()
 endif()
