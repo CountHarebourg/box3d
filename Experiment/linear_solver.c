@@ -421,7 +421,7 @@ static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float*
 		}
 		b3ExperimentDenseApplyContext context = { n, matrix };
 		status = b3ExperimentSolveCG( n, b3ExperimentApplyDenseMatrix, &context, rhs, solution,
-			inverseDiagonal, 16 * n, 5.0e-7, 5.0e-7, &linearStats );
+			inverseDiagonal, 16 * n, 2.0e-6, 2.0e-6, &linearStats );
 		free( inverseDiagonal );
 		if ( stats != NULL ) stats->totalCGIterations += linearStats.iterations;
 	}
