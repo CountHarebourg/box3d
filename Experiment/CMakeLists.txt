@@ -145,6 +145,30 @@ if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
 	
 endif()
 
+# Build the identical benchmark harness against the untouched production engine.
+# This is the differential reference for every experimental scene, including
+# branching revolute trees; never compare different benchmark implementations.
+add_library(experiment_human_native STATIC ../shared/human.c ../shared/utils.c)
+b3_experiment_set_deterministic_math(experiment_human_native)
+target_include_directories(experiment_human_native PUBLIC ../shared)
+target_link_libraries(experiment_human_native PUBLIC box3d)
+set_target_properties(experiment_human_native PROPERTIES
+	C_STANDARD 17
+	C_STANDARD_REQUIRED YES
+	C_EXTENSIONS NO
+)
+
+add_executable(experiment_ragdoll_stability_native ragdoll_stability.cpp)
+b3_experiment_set_deterministic_math(experiment_ragdoll_stability_native)
+target_include_directories(experiment_ragdoll_stability_native PRIVATE ../shared engine)
+target_link_libraries(experiment_ragdoll_stability_native PRIVATE experiment_human_native)
+set_target_properties(experiment_ragdoll_stability_native PROPERTIES
+	OUTPUT_NAME experiment_ragdoll_stability_native
+	CXX_STANDARD 17
+	CXX_STANDARD_REQUIRED YES
+	CXX_EXTENSIONS NO
+)
+
 add_executable(experiment_ragdoll_stability ragdoll_stability.cpp)
 b3_experiment_set_deterministic_math(experiment_ragdoll_stability)
 target_include_directories(experiment_ragdoll_stability PRIVATE ../shared engine)
