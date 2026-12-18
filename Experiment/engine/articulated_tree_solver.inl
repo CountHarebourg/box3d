@@ -386,8 +386,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	b3Vec3 newLinearVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAccumulatedImpulse[b3ExperimentTreeMaxJoints];
-	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies];
-	memset( bodyStates, 0, sizeof( bodyStates ) );
+	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies] = { NULL };
 
 	// Preflight every cache and body update first. A bad value must not leave
 	// an island with only some of its coupled impulses applied.
