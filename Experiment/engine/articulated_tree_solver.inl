@@ -620,6 +620,9 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 #endif
 		stats.iterations = boundedStats.totalCGIterations;
 		stats.factorizationSteps = boundedStats.totalLDLTFactorizationSteps;
+		stats.activeSetIterations = boundedStats.activeSetIterations;
+		stats.boundedSolveCount = 1;
+		stats.maximumKKTViolation = boundedStats.maximumKKTViolation;
 		stats.finalResidual = boundedStats.maximumKKTViolation;
 		double rhsNormSquared = 0.0;
 		for ( int i = 0; i < dimension; ++i )
@@ -846,6 +849,11 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 		&linearStatus, &residualRejected );
 	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
 	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
+	b3ExperimentTreeStats.totalActiveSetIterations += (unsigned long long)linearStats.activeSetIterations;
+	b3ExperimentTreeStats.boundedSolveCount += (unsigned long long)linearStats.boundedSolveCount;
+	if ( b3ExperimentIsFinite( linearStats.maximumKKTViolation ) &&
+		 linearStats.maximumKKTViolation > b3ExperimentTreeStats.maximumKKTViolation )
+		b3ExperimentTreeStats.maximumKKTViolation = linearStats.maximumKKTViolation;
 	if ( b3ExperimentIsFinite( linearStats.relativeResidual ) &&
 		 linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
 	{
