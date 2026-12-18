@@ -121,7 +121,7 @@ python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stabilit
 
 The fast BAT validates backend identity, requires successful adapter coverage
 for both chain types, rejects unexpected chain fallbacks, and checks the
-reported residual. The standalone numerical test executable exercises CG and LDLT together;
+reported residual. The standalone numerical test executable exercises CG and LDLT together. The Windows CI smoke output includes per-category fallback counters so CG rejection causes can be isolated;
 it runs once after both backend builds. Ragdoll smoke tests are skipped if it
 fails. The numerical unit
 test uses a well-conditioned SPD chain matrix and high-resolution timing,
