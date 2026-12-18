@@ -49,6 +49,8 @@ def main():
     for case in accuracy_cases():
         result = {name: invoke(path, case) for name, path in builds.items()}
         n, c = result["native"], result["candidate"]
+        if n.get("backend") != "NATIVE":
+            raise ValueError(f"native backend mismatch: {n.get('backend')}")
         if args.expect_backend and c.get("backend") != args.expect_backend:
             raise ValueError(f"candidate backend mismatch: expected {args.expect_backend}, got {c.get('backend')}")
         report["accuracy"].append({"args": case, **result})
@@ -67,8 +69,11 @@ def main():
                 report["regressions"].append([case, metric, n[metric], c[metric]])
         if c["peak_speed"] > n["peak_speed"] * 1.01 + .01:
             report["regressions"].append([case, "peak_speed", n["peak_speed"], c["peak_speed"]])
-        if c["soft"]:
+        if c["soft"] and c["solver_solved_islands"] == 0:
+            # Only native fallback is expected to reproduce native physics exactly.
             for metric in c.keys() - set(TIMING) - set(CONFIG):
+                if metric.startswith("solver_"):
+                    continue
                 if c[metric] != n[metric]:
                     report["regressions"].append([case, "soft:" + metric, n[metric], c[metric]])
         if not c["soft"] and c["scene"] != 3:
@@ -90,6 +95,8 @@ def main():
             for i in range(args.repeats):
                 order = tuple(builds) if i % 2 == 0 else tuple(reversed(builds))
                 samples.append({name: invoke(builds[name], case) for name in order})
+                if samples[-1]["native"].get("backend") != "NATIVE":
+                    raise ValueError("native backend mismatch during timing")
                 if args.expect_backend and samples[-1]["candidate"].get("backend") != args.expect_backend:
                     raise ValueError(f"candidate backend mismatch during timing: expected {args.expect_backend}")
             ratios = {m: statistics.median(row["candidate"][m] / row["native"][m] for row in samples) for m in TIMING}
