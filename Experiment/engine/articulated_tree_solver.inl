@@ -290,32 +290,58 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		rhs[3 * i + 2] = rows[i].rhs.z;
 	}
 
-	// Match the native soft-constraint impulse decay for the coupled point rows.
+	// Native point constraints compute:
+	// impulse = -massScale * K^-1 * (cdot + bias) - impulseScale * oldImpulse.
+	// For the coupled system this becomes K * deltaImpulse =
+	// massScale * rhs - impulseScale * K * oldImpulseVector. Do not scale K's
+	// diagonal blocks: that changes the physical system being solved.
 	if ( useBias )
 	{
+		b3Softness firstSoftness = rows[0].sim->constraintSoftness;
+		float massScale = firstSoftness.massScale;
+		float impulseScale = firstSoftness.impulseScale;
+		if ( !b3ExperimentIsFinite( massScale ) || massScale <= 0.0f ||
+			 !b3ExperimentIsFinite( impulseScale ) || impulseScale < 0.0f )
+		{
+			return false;
+		}
+
 		for ( int i = 0; i < rowCount; ++i )
 		{
 			b3Softness softness = rows[i].sim->constraintSoftness;
-			if ( !( softness.massScale > 0.0f ) )
+			float massScaleError = fabsf( softness.massScale - massScale );
+			float impulseScaleError = fabsf( softness.impulseScale - impulseScale );
+			if ( !b3ExperimentIsFinite( softness.massScale ) ||
+				 !b3ExperimentIsFinite( softness.impulseScale ) ||
+				 massScaleError > 1.0e-6f * fmaxf( 1.0f, fabsf( massScale ) ) ||
+				 impulseScaleError > 1.0e-6f * fmaxf( 1.0f, fabsf( impulseScale ) ) ||
+				 rows[i].accumulatedImpulse == NULL )
 			{
 				return false;
 			}
-			float gamma = softness.impulseScale / softness.massScale;
-			if ( !b3ExperimentIsFinite( gamma ) || gamma < 0.0f )
-			{
-				return false;
-			}
-			for ( int r = 0; r < 3; ++r )
+		}
+
+		for ( int i = 0; i < rowCount; ++i )
+		{
+			for ( int component = 0; component < 3; ++component )
 			{
 				double oldImpulseEffect = 0.0;
-				for ( int c = 0; c < 3; ++c )
+				for ( int j = 0; j < rowCount; ++j )
 				{
-					float value = matrix[(size_t)( 3 * i + r ) * dimension + 3 * i + c];
-					oldImpulseEffect += (double)value * ( c == 0 ? rows[i].accumulatedImpulse->x :
-						( c == 1 ? rows[i].accumulatedImpulse->y : rows[i].accumulatedImpulse->z ) );
-					matrix[(size_t)( 3 * i + r ) * dimension + 3 * i + c] *= 1.0f + gamma;
+					b3Vec3 oldImpulse = *rows[j].accumulatedImpulse;
+					if ( !b3ExperimentIsFiniteVec3( oldImpulse ) )
+					{
+						return false;
+					}
+					for ( int column = 0; column < 3; ++column )
+					{
+						float value = matrix[(size_t)( 3 * i + component ) * dimension + 3 * j + column];
+						float oldComponent = column == 0 ? oldImpulse.x : ( column == 1 ? oldImpulse.y : oldImpulse.z );
+						oldImpulseEffect += (double)value * oldComponent;
+					}
 				}
-				rhs[3 * i + r] -= (float)( gamma * oldImpulseEffect );
+				rhs[3 * i + component] = (float)( massScale * rhs[3 * i + component] -
+					impulseScale * oldImpulseEffect );
 			}
 		}
 	}
