@@ -617,13 +617,34 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 	if ( limitCount > 0 )
 	{
 		b3ExperimentBoundedStats boundedStats = { 0 };
+		float initial[b3ExperimentTreeMaxDofs] = { 0.0f };
+		bool hasWarmStart = false;
+		for ( int i = baseDimension; i < dimension; ++i )
+		{
+			initial[i] = oldLimits[i] / scales[i];
+			hasWarmStart = hasWarmStart || initial[i] > 0.0f;
+		}
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
-		status = b3ExperimentSolveBoundedSPD( dimension, baseDimension, solveMatrix, solveRhs,
-			solution, b3_experimentBackendCG, 8 * limitCount + 32, &boundedStats );
+		const b3ExperimentLinearBackend backend = b3_experimentBackendCG;
 #else
-		status = b3ExperimentSolveBoundedSPD( dimension, baseDimension, solveMatrix, solveRhs,
-			solution, b3_experimentBackendLDLT, 8 * limitCount + 32, &boundedStats );
+		const b3ExperimentLinearBackend backend = b3_experimentBackendLDLT;
 #endif
+		status = b3ExperimentSolveBoundedSPDWarm( dimension, baseDimension, solveMatrix, solveRhs,
+			solution, backend, 8 * limitCount + 32, &boundedStats, hasWarmStart ? initial : NULL );
+		if ( hasWarmStart && status != b3_experimentLinearConverged )
+		{
+			b3ExperimentBoundedStats retry = { 0 };
+			status = b3ExperimentSolveBoundedSPD( dimension, baseDimension, solveMatrix, solveRhs,
+				solution, backend, 8 * limitCount + 32, &retry );
+			retry.totalCGIterations += boundedStats.totalCGIterations;
+			retry.totalLDLTFactorizationSteps += boundedStats.totalLDLTFactorizationSteps;
+			retry.activeSetIterations += boundedStats.activeSetIterations;
+			retry.linearSolveCount += boundedStats.linearSolveCount;
+			retry.linearMaxIterationCount += boundedStats.linearMaxIterationCount;
+			retry.maximumLinearResidual = fmax( retry.maximumLinearResidual, boundedStats.maximumLinearResidual );
+			retry.maximumFailedLinearResidual = fmax( retry.maximumFailedLinearResidual, boundedStats.maximumFailedLinearResidual );
+			boundedStats = retry;
+		}
 		stats.iterations = boundedStats.totalCGIterations;
 		stats.factorizationSteps = boundedStats.totalLDLTFactorizationSteps;
 		stats.activeSetIterations = boundedStats.activeSetIterations;
