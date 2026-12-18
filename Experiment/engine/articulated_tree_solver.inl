@@ -23,7 +23,7 @@ enum
 {
 	b3ExperimentTreeMaxJoints = 16,
 	b3ExperimentTreeMaxBodies = b3ExperimentTreeMaxJoints + 1,
-	b3ExperimentTreeMaxDofs = 3 * b3ExperimentTreeMaxJoints,
+	b3ExperimentTreeMaxDofs = 5 * b3ExperimentTreeMaxJoints,
 };
 
 static b3ExperimentArticulatedStats b3ExperimentTreeStats;
@@ -49,6 +49,10 @@ typedef struct b3ExperimentTreeRow
 	b3Vec3 rhs;
 	b3Vec3 separation;
 	b3Vec3* accumulatedImpulse;
+	int offset, dofs;
+	b3Vec3 angularAxis[2];
+	b3Vec2 angularRhs;
+	b3Vec2* angularImpulse;
 } b3ExperimentTreeRow;
 
 typedef struct b3ExperimentDenseOperator
@@ -77,23 +81,11 @@ static float b3ExperimentJacobianResponse( b3Vec3 linearI, b3Vec3 angularI,
 		b3Dot( angularI, b3MulMV( inverseInertia, angularJ ) );
 }
 
-static b3Matrix3 b3ExperimentTreeResponse( b3Vec3 ri, b3Vec3 rj, float inverseMass, b3Matrix3 inverseInertia )
+static void b3ExperimentRowJacobian( const b3ExperimentTreeRow* row, int endpoint, int component, b3Vec3* linear, b3Vec3* angular )
 {
 	const b3Vec3 axes[3] = { b3Vec3_axisX, b3Vec3_axisY, b3Vec3_axisZ };
-	b3Matrix3 response;
-	b3Vec3* columns[3] = { &response.cx, &response.cy, &response.cz };
-	for ( int j = 0; j < 3; ++j )
-	{
-		b3Vec3 angularJ = b3Cross( rj, axes[j] );
-		float values[3];
-		for ( int i = 0; i < 3; ++i )
-		{
-			values[i] = b3ExperimentJacobianResponse( axes[i], b3Cross( ri, axes[i] ),
-				axes[j], angularJ, inverseMass, inverseInertia );
-		}
-		*columns[j] = (b3Vec3){ values[0], values[1], values[2] };
-	}
-	return response;
+	*linear = component < 3 ? axes[component] : b3Vec3_zero;
+	*angular = component < 3 ? b3Cross( row->anchor[endpoint], *linear ) : row->angularAxis[component - 3];
 }
 
 static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* island,
@@ -148,6 +140,8 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 
 		b3ExperimentTreeRow* row = rows + count;
 		row->sim = sim;
+		row->dofs = 3;
+		row->angularImpulse = NULL;
 		row->inverseMass[0] = sim->invMassA;
 		row->inverseMass[1] = sim->invMassB;
 		row->inverseInertia[0] = sim->invIA;
@@ -227,6 +221,21 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 		{
 			row->rhs = b3MulSub( row->rhs, sim->constraintSoftness.biasRate, row->separation );
 		}
+		if ( joint->type == b3_revoluteJoint && !sim->fixedRotation )
+		{
+			b3RevoluteJoint* r = &sim->revoluteJoint;
+			b3Quat qa = b3MulQuat( state[0]->deltaRotation, r->frameA.q );
+			b3Quat qb = b3MulQuat( state[1]->deltaRotation, r->frameB.q );
+			if ( b3DotQuat( qa, qb ) < 0.0f ) qb = b3NegateQuat( qb );
+			b3Quat q = b3InvMulQuat( qa, qb );
+			row->angularAxis[0] = b3MulSV( 0.5f, b3RotateVector( qa, b3Add( b3MulSV( q.s, b3Vec3_axisX ), b3Cross( q.v, b3Vec3_axisX ) ) ) );
+			row->angularAxis[1] = b3MulSV( 0.5f, b3RotateVector( qa, b3Add( b3MulSV( q.s, b3Vec3_axisY ), b3Cross( q.v, b3Vec3_axisY ) ) ) );
+			b3Vec3 w = b3Sub( state[0]->angularVelocity, state[1]->angularVelocity );
+			row->angularRhs = (b3Vec2){ b3Dot( w, row->angularAxis[0] ), b3Dot( w, row->angularAxis[1] ) };
+			if ( useBias ) row->angularRhs = b3Sub2( row->angularRhs, b3MulSV2( sim->constraintSoftness.biasRate, (b3Vec2){ q.v.x, q.v.y } ) );
+			row->angularImpulse = &r->perpImpulse;
+			row->dofs = 5;
+		}
 		++count;
 	}
 
@@ -263,7 +272,8 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 {
 	if ( outputStatus != NULL ) *outputStatus = b3_experimentLinearInvalidInput;
 	if ( residualRejected != NULL ) *residualRejected = false;
-	int dimension = 3 * rowCount;
+	int dimension = 0;
+	for ( int i = 0; i < rowCount; ++i ) { rows[i].offset = dimension; dimension += rows[i].dofs; }
 	float matrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
 	float rhs[b3ExperimentTreeMaxDofs];
 	float inverseDiagonal[b3ExperimentTreeMaxDofs];
@@ -285,26 +295,28 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 						continue;
 					}
 
-					b3Matrix3 block = b3ExperimentTreeResponse( rows[i].anchor[endpointI],
-						rows[j].anchor[endpointJ], rows[i].inverseMass[endpointI],
-						rows[i].inverseInertia[endpointI] );
 					float sign = endpointI == endpointJ ? 1.0f : -1.0f;
-					for ( int column = 0; column < 3; ++column )
+					for ( int column = 0; column < rows[j].dofs; ++column )
 					{
-						b3Vec3 value = column == 0 ? block.cx : ( column == 1 ? block.cy : block.cz );
-						for ( int component = 0; component < 3; ++component )
+						b3Vec3 lj, aj;
+						b3ExperimentRowJacobian( rows + j, endpointJ, column, &lj, &aj );
+						for ( int component = 0; component < rows[i].dofs; ++component )
 						{
-							matrix[(size_t)( 3 * i + component ) * dimension + 3 * j + column] +=
-								sign * ( component == 0 ? value.x : ( component == 1 ? value.y : value.z ) );
+							b3Vec3 li, ai;
+							b3ExperimentRowJacobian( rows + i, endpointI, component, &li, &ai );
+							matrix[(size_t)( rows[i].offset + component ) * dimension + rows[j].offset + column] +=
+								sign * b3ExperimentJacobianResponse( li, ai, lj, aj, rows[i].inverseMass[endpointI], rows[i].inverseInertia[endpointI] );
 						}
 					}
 				}
 			}
 		}
 
-		rhs[3 * i] = rows[i].rhs.x;
-		rhs[3 * i + 1] = rows[i].rhs.y;
-		rhs[3 * i + 2] = rows[i].rhs.z;
+		int o = rows[i].offset;
+		rhs[o] = rows[i].rhs.x;
+		rhs[o + 1] = rows[i].rhs.y;
+		rhs[o + 2] = rows[i].rhs.z;
+		if ( rows[i].dofs == 5 ) { rhs[o + 3] = rows[i].angularRhs.x; rhs[o + 4] = rows[i].angularRhs.y; }
 	}
 
 	// Native point constraints compute:
@@ -333,18 +345,22 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 			{
 				return false;
 			}
-			for ( int component = 0; component < 3; ++component )
+			int o = rows[i].offset;
+			float old[5] = { rows[i].accumulatedImpulse->x, rows[i].accumulatedImpulse->y, rows[i].accumulatedImpulse->z, 0.0f, 0.0f };
+			if ( rows[i].dofs == 5 ) { old[3] = rows[i].angularImpulse->x; old[4] = rows[i].angularImpulse->y; }
+			for ( int component = 0; component < rows[i].dofs; ++component )
 			{
-				double oldImpulseEffect = 0.0;
-				for ( int column = 0; column < 3; ++column )
+				double effect = 0.0;
+				// Native softness uses separate point and collinearity blocks.
+				int first = component < 3 ? 0 : 3;
+				int last = component < 3 ? 3 : 5;
+				for ( int column = first; column < last; ++column )
 				{
-					float value = matrix[(size_t)( 3 * i + component ) * dimension + 3 * i + column];
-					float oldComponent = column == 0 ? rows[i].accumulatedImpulse->x :
-						( column == 1 ? rows[i].accumulatedImpulse->y : rows[i].accumulatedImpulse->z );
-					oldImpulseEffect += (double)value * oldComponent;
-					matrix[(size_t)( 3 * i + component ) * dimension + 3 * i + column] *= 1.0f + gamma;
+					float* value = matrix + (size_t)( o + component ) * dimension + o + column;
+					effect += (double)*value * old[column];
+					*value *= 1.0f + gamma;
 				}
-				rhs[3 * i + component] -= (float)( gamma * oldImpulseEffect );
+				rhs[o + component] -= (float)( gamma * effect );
 			}
 		}
 	}
@@ -431,6 +447,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	b3Vec3 newLinearVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAccumulatedImpulse[b3ExperimentTreeMaxJoints];
+	b3Vec2 newAngularImpulse[b3ExperimentTreeMaxJoints];
 	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies] = { NULL };
 
 	// Preflight every cache and body update first. A bad value must not leave
@@ -441,7 +458,16 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		{
 			return false;
 		}
-		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
+		int o = rows[i].offset;
+		b3Vec3 impulse = { solution[o], solution[o + 1], solution[o + 2] };
+		b3Vec3 torque = b3Vec3_zero;
+		if ( rows[i].dofs == 5 )
+		{
+			b3Vec2 delta = { solution[o + 3], solution[o + 4] };
+			newAngularImpulse[i] = b3Add2( *rows[i].angularImpulse, delta );
+			if ( !b3ExperimentIsFinite( newAngularImpulse[i].x ) || !b3ExperimentIsFinite( newAngularImpulse[i].y ) ) return false;
+			torque = b3Add( b3MulSV( delta.x, rows[i].angularAxis[0] ), b3MulSV( delta.y, rows[i].angularAxis[1] ) );
+		}
 		b3Vec3 oldImpulse = *rows[i].accumulatedImpulse;
 		newAccumulatedImpulse[i] = b3Add( oldImpulse, impulse );
 		if ( !b3ExperimentIsFiniteVec3( impulse ) || !b3ExperimentIsFiniteVec3( oldImpulse ) ||
@@ -484,7 +510,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			newLinearVelocity[node] = b3MulAdd( newLinearVelocity[node],
 				rows[i].inverseMass[endpoint], signedImpulse );
 			b3Vec3 angularImpulse = b3MulMV( rows[i].inverseInertia[endpoint],
-				b3Cross( rows[i].anchor[endpoint], signedImpulse ) );
+				b3Add( b3Cross( rows[i].anchor[endpoint], signedImpulse ), endpoint == 0 ? b3Neg( torque ) : torque ) );
 			newAngularVelocity[node] = b3Add( newAngularVelocity[node], angularImpulse );
 			if ( !b3ExperimentIsFiniteVec3( newLinearVelocity[node] ) ||
 				 !b3ExperimentIsFiniteVec3( newAngularVelocity[node] ) )
@@ -506,6 +532,12 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	for ( int i = 0; i < rowCount; ++i )
 	{
 		*rows[i].accumulatedImpulse = newAccumulatedImpulse[i];
+		if ( rows[i].dofs == 5 )
+		{
+			*rows[i].angularImpulse = newAngularImpulse[i];
+			rows[i].sim->revoluteJoint.perpAxisX = rows[i].angularAxis[0];
+			rows[i].sim->revoluteJoint.perpAxisY = rows[i].angularAxis[1];
+		}
 	}
 	for ( int node = 0; node < bodyCount; ++node )
 	{
