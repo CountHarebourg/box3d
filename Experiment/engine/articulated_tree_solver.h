@@ -13,6 +13,7 @@ typedef struct b3ExperimentArticulatedStats
 	unsigned long long solvedIslands;
 	unsigned long long fallbackIslands;
 	unsigned long long totalIterations;
+	unsigned long long totalFactorizationSteps;
 	double maximumRelativeResidual;
 } b3ExperimentArticulatedStats;
 
