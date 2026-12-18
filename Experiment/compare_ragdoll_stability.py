@@ -21,13 +21,13 @@ def invoke(executable, args):
 
 def accuracy_cases():
     for workers in (1, 4):
-        for scene in range(4):
+        for scene in range(6):
             ratios = (0, 1, 10, 100, 1000) if scene == 2 else (1, 10, 100, 1000)
             for ratio in ratios:
                 yield (scene, ratio, 1, workers, 360, 18)
         for ratio in (1, 10, 100, 1000):
             yield (3, ratio, 1, workers, 360, 100)
-        for scene in (0, 1, 3):
+        for scene in (0, 1, 3, 4, 5):
             yield (scene, 10, 1, workers, 360, 18, "--soft")
         for speed in (40, 100):
             yield (2, 0, 1, workers, 360, speed)
@@ -54,7 +54,7 @@ def main():
         if args.expect_backend and c.get("backend") != args.expect_backend:
             raise ValueError(f"candidate backend mismatch: expected {args.expect_backend}, got {c.get('backend')}")
         report["accuracy"].append({"args": case, **result})
-        if c["scene"] in (0, 1) and not c["soft"] and (
+        if c["scene"] in (0, 1, 4, 5) and not c["soft"] and (
                 c["solver_solved_islands"] == 0 or c["solver_fallback_islands"] != 0):
             report["target_failures"].append(
                 [case, "adapter_coverage", c["solver_solved_islands"], c["solver_fallback_islands"]])
@@ -77,7 +77,7 @@ def main():
                 if c[metric] != n[metric]:
                     report["regressions"].append([case, "soft:" + metric, n[metric], c[metric]])
         if not c["soft"] and c["scene"] != 3:
-            goal = .06 if c["scene"] < 2 else .05
+            goal = .05 if c["scene"] == 2 else .06
             if c["peak_stretch"] > goal:
                 report["target_failures"].append([case, "peak_stretch", c["peak_stretch"], goal])
         if c["scene"] == 3 and not c["soft"]:
@@ -88,7 +88,7 @@ def main():
         if c["escaped_body_frames"] or c["wall_crossed_body_frames"]:
             report["target_failures"].append([case, "escape", c["escaped_body_frames"], c["wall_crossed_body_frames"]])
 
-    for scene, ratio in ((0, 1), (0, 100), (1, 100), (2, 0), (2, 100)):
+    for scene, ratio in ((0, 1), (0, 100), (1, 100), (2, 0), (2, 100), (4, 100), (5, 100)):
         for workers in (1, 4):
             case = (scene, ratio, 32, workers, 360, 18, "--timing")
             samples = []
