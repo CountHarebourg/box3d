@@ -591,7 +591,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
 			 lower[i] < 0.0f || upper[i] < 0.0f ) return false;
 	}
-	for ( int sweep = 0; sweep < 4; ++sweep )
+	for ( int sweep = 0; sweep < 8; ++sweep )
 	{
 		for ( int i = 0; i < rowCount; ++i )
 		{
