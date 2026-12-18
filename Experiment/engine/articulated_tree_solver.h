@@ -21,7 +21,10 @@ typedef struct b3ExperimentArticulatedStats
 	unsigned long long commitFallbackIslands;
 	unsigned long long totalIterations;
 	unsigned long long totalFactorizationSteps;
+	unsigned long long totalActiveSetIterations;
+	unsigned long long boundedSolveCount;
 	double maximumRelativeResidual;
+	double maximumKKTViolation;
 } b3ExperimentArticulatedStats;
 
 void b3ExperimentResetArticulatedStats( void );
