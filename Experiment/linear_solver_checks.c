@@ -115,7 +115,7 @@ static int RunCase( int n )
 
 	printf( "{\"n\":%d,\"cg_status\":%d,\"cg_iterations\":%d,\"cg_residual\":%.9g,"
 		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_residual\":%.9g,"
-		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_residual\":%.9g,"
+		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_iterations\":%d,\"cg_stress_residual\":%.9g,"
 		"\"cg_stress_no_false_convergence\":%s,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
 		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressStats.iterations, stressResidual,
 		stressHonest ? "true" : "false", passed ? "true" : "false" );
