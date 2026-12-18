@@ -509,9 +509,9 @@ static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float*
 	return status;
 }
 
-b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
+b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCount,
 	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
-	int maxActiveSetIterations, b3ExperimentBoundedStats* stats )
+	int maxActiveSetIterations, b3ExperimentBoundedStats* stats, const float* initial )
 {
 	if ( stats != NULL ) memset( stats, 0, sizeof( *stats ) );
 	if ( n <= 0 || bilateralCount < 0 || bilateralCount > n || matrix == NULL ||
@@ -540,10 +540,12 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 	double matrixScale = 0.0, rhsNormSquared = 0.0;
 	for ( int i = 0; i < n; ++i )
 	{
-		x[i] = 0.0f;
-		// Lower and upper limit rows can be exact opposites. Begin with all
-		// unilateral variables active so the first reduced matrix is SPD.
-		if ( i >= bilateralCount ) active[i] = 1;
+		x[i] = initial != NULL && b3ExperimentFinite( initial[i] ) ? initial[i] : 0.0f;
+		if ( i >= bilateralCount )
+		{
+			x[i] = fmaxf( 0.0f, x[i] );
+			active[i] = x[i] == 0.0f;
+		}
 		if ( !b3ExperimentFinite( b[i] ) ) goto invalid_input;
 		rhsNormSquared += (double)b[i] * b[i];
 		for ( int j = 0; j < n; ++j )
@@ -684,6 +686,14 @@ cleanup:
 	free( reducedMatrix ); free( reducedRhs ); free( reducedSolution );
 	free( candidate ); free( gradient ); free( freeIndices ); free( active );
 	return (b3ExperimentLinearStatus)result;
+}
+
+b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
+	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
+	int maxActiveSetIterations, b3ExperimentBoundedStats* stats )
+{
+	return b3ExperimentSolveBoundedSPDWarm( n, bilateralCount, matrix, b, x, backend,
+		maxActiveSetIterations, stats, NULL );
 }
 
 double b3ExperimentDenseRelativeResidual( int n, const float* matrix, const float* b, const float* x )
