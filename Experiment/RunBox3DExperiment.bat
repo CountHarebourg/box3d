@@ -3,7 +3,10 @@ setlocal EnableExtensions EnableDelayedExpansion
 title Box3D - CG / LDLT Experiment Runner
 
 rem This file lives in Experiment\. The repository root is its parent.
-set "EXP=%~dp0"
+rem Strip the trailing slash: a quoted path ending in backslash can escape
+rem the closing quote in Windows command-line parsing (notably cmake -S).
+for %%I in ("%~dp0.") do set "EXP=%%~fI"
+echo Runner version: 2026-12-18-fix2
 for %%I in ("%EXP%..") do set "REPO=%%~fI"
 set "BUILD=%EXP%_build"
 set "OUT=%EXP%Box3DExperimentResults"
@@ -86,10 +89,13 @@ set "STAGE=Build native baseline"
 cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
-set "NATIVE_EXE="
-for /r "%BUILD%\native" %%F in (ragdoll_stability.exe) do set "NATIVE_EXE=%%F"
+set "NATIVE_EXE=%BUILD%\native\bin\Release\ragdoll_stability.exe"
+if not exist "!NATIVE_EXE!" set "NATIVE_EXE="
 if not defined NATIVE_EXE (
-  for /r "%BUILD%\native" %%F in (ragdoll_stability) do set "NATIVE_EXE=%%F"
+  for /r "%BUILD%\native" %%F in (ragdoll_stability.exe) do if not defined NATIVE_EXE set "NATIVE_EXE=%%F"
+)
+if not defined NATIVE_EXE (
+  for /r "%BUILD%\native" %%F in (ragdoll_stability) do if not defined NATIVE_EXE set "NATIVE_EXE=%%F"
 )
 if not defined NATIVE_EXE (
   set "STAGE=Locate native benchmark executable"
