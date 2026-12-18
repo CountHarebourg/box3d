@@ -84,7 +84,7 @@ if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
 endif()
 
 # The humanoid benchmark needs only shared/human.c, not the entire shared library.
-add_library(experiment_human STATIC ../shared/human.c)
+add_library(experiment_human STATIC ../shared/human.c ../shared/utils.c)
 target_include_directories(experiment_human PUBLIC ../shared)
 target_link_libraries(experiment_human PUBLIC box3d_experiment)
 set_target_properties(experiment_human PROPERTIES
