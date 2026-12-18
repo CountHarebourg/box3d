@@ -281,13 +281,40 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 {
 	if ( outputStatus != NULL ) *outputStatus = b3_experimentLinearInvalidInput;
 	if ( residualRejected != NULL ) *residualRejected = false;
-	int dimension = 0;
-	for ( int i = 0; i < rowCount; ++i ) { rows[i].offset = dimension; dimension += rows[i].dofs; }
+	int baseDimension = 0;
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		rows[i].offset = baseDimension;
+		baseDimension += rows[i].dofs;
+		rows[i].lowerOffset = -1;
+		rows[i].upperOffset = -1;
+	}
+	int dimension = baseDimension;
+	int limitCount = 0;
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		if ( rows[i].dofs == 5 && rows[i].sim->revoluteJoint.enableLimit )
+		{
+			b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
+			if ( !b3ExperimentIsFinite( joint->lowerAngle ) || !b3ExperimentIsFinite( joint->upperAngle ) ||
+				 joint->lowerAngle > joint->upperAngle ||
+				 !b3ExperimentIsFinite( joint->lowerImpulse ) || joint->lowerImpulse < 0.0f ||
+				 !b3ExperimentIsFinite( joint->upperImpulse ) || joint->upperImpulse < 0.0f ||
+				 !b3ExperimentIsFiniteVec3( rows[i].twistAxis ) ||
+				 !b3ExperimentIsFinite( rows[i].twistAngle ) || !b3ExperimentIsFinite( rows[i].twistSpeed ) )
+				return false;
+			rows[i].lowerOffset = dimension++;
+			rows[i].upperOffset = dimension++;
+			limitCount += 2;
+		}
+	}
+	if ( dimension > b3ExperimentTreeMaxDofs ) return false;
 	float matrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
 	float rhs[b3ExperimentTreeMaxDofs];
 	float inverseDiagonal[b3ExperimentTreeMaxDofs];
 	memset( matrix, 0, (size_t)dimension * dimension * sizeof( float ) );
 
+	// Assemble the bilateral anchor and collinearity block.
 	for ( int i = 0; i < rowCount; ++i )
 	{
 		for ( int j = 0; j < rowCount; ++j )
@@ -300,9 +327,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 					int bodyIdJ = endpointJ == 0 ? rows[j].sim->bodyIdA : rows[j].sim->bodyIdB;
 					if ( bodyIdI != bodyIdJ || rows[i].index[endpointI] == B3_NULL_INDEX ||
 						 rows[j].index[endpointJ] == B3_NULL_INDEX )
-					{
 						continue;
-					}
 
 					float sign = endpointI == endpointJ ? 1.0f : -1.0f;
 					for ( int column = 0; column < rows[j].dofs; ++column )
@@ -314,7 +339,8 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 							b3Vec3 li, ai;
 							b3ExperimentRowJacobian( rows + i, endpointI, component, &li, &ai );
 							matrix[(size_t)( rows[i].offset + component ) * dimension + rows[j].offset + column] +=
-								sign * b3ExperimentJacobianResponse( li, ai, lj, aj, rows[i].inverseMass[endpointI], rows[i].inverseInertia[endpointI] );
+								sign * b3ExperimentJacobianResponse( li, ai, lj, aj,
+									rows[i].inverseMass[endpointI], rows[i].inverseInertia[endpointI] );
 						}
 					}
 				}
@@ -325,7 +351,101 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		rhs[o] = rows[i].rhs.x;
 		rhs[o + 1] = rows[i].rhs.y;
 		rhs[o + 2] = rows[i].rhs.z;
-		if ( rows[i].dofs == 5 ) { rhs[o + 3] = rows[i].angularRhs.x; rhs[o + 4] = rows[i].angularRhs.y; }
+		if ( rows[i].dofs == 5 )
+		{
+			rhs[o + 3] = rows[i].angularRhs.x;
+			rhs[o + 4] = rows[i].angularRhs.y;
+		}
+	}
+
+	// Append lower/upper revolute limits as unilateral scalar rows in the
+	// SAME Delassus matrix. Lower uses J=(-axis,+axis), upper uses the
+	// opposite Jacobian. Their impulses are constrained to be nonnegative.
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		if ( rows[i].lowerOffset < 0 ) continue;
+		b3ExperimentTreeRow* limitRow = rows + i;
+		b3RevoluteJoint* joint = &limitRow->sim->revoluteJoint;
+		b3Softness softness = limitRow->sim->constraintSoftness;
+		if ( useBias && ( !b3ExperimentIsFinite( softness.massScale ) || softness.massScale <= 0.0f ||
+			 !b3ExperimentIsFinite( softness.impulseScale ) || softness.impulseScale < 0.0f ) )
+			return false;
+
+		float lowerC = limitRow->twistAngle - joint->lowerAngle;
+		float upperC = joint->upperAngle - limitRow->twistAngle;
+		float lowerBias = lowerC > 0.0f ? lowerC * ( 1.0f / context->h ) :
+			( useBias ? softness.biasRate * lowerC : 0.0f );
+		float upperBias = upperC > 0.0f ? upperC * ( 1.0f / context->h ) :
+			( useBias ? softness.biasRate * upperC : 0.0f );
+		rhs[limitRow->lowerOffset] = -limitRow->twistSpeed - lowerBias;
+		rhs[limitRow->upperOffset] = limitRow->twistSpeed - upperBias;
+
+		for ( int endpointL = 0; endpointL < 2; ++endpointL )
+		{
+			int bodyIdL = endpointL == 0 ? limitRow->sim->bodyIdA : limitRow->sim->bodyIdB;
+			if ( limitRow->index[endpointL] == B3_NULL_INDEX ) continue;
+			float baseSignL = endpointL == 0 ? -1.0f : 1.0f;
+			for ( int endpointB = 0; endpointB < 2; ++endpointB )
+			{
+				int bodyIdB = endpointB == 0 ? limitRow->sim->bodyIdA : limitRow->sim->bodyIdB;
+				if ( bodyIdL != bodyIdB || limitRow->index[endpointL] == B3_NULL_INDEX ) continue;
+				for ( int j = 0; j < rowCount; ++j )
+				{
+					for ( int endpointJ = 0; endpointJ < 2; ++endpointJ )
+					{
+						int bodyIdJ = endpointJ == 0 ? rows[j].sim->bodyIdA : rows[j].sim->bodyIdB;
+						if ( bodyIdL != bodyIdJ || rows[j].index[endpointJ] == B3_NULL_INDEX ) continue;
+						float signJ = endpointJ == 0 ? -1.0f : 1.0f;
+						for ( int component = 0; component < rows[j].dofs; ++component )
+						{
+							b3Vec3 linearJ, angularJ;
+							b3ExperimentRowJacobian( rows + j, endpointJ, component, &linearJ, &angularJ );
+							float value = baseSignL * signJ * b3ExperimentJacobianResponse(
+								b3Vec3_zero, limitRow->twistAxis, linearJ, angularJ,
+								limitRow->inverseMass[endpointL], limitRow->inverseInertia[endpointL] );
+							int column = rows[j].offset + component;
+							matrix[(size_t)limitRow->lowerOffset * dimension + column] += value;
+							matrix[(size_t)column * dimension + limitRow->lowerOffset] += value;
+							matrix[(size_t)limitRow->upperOffset * dimension + column] -= value;
+							matrix[(size_t)column * dimension + limitRow->upperOffset] -= value;
+						}
+					}
+				}
+			}
+		}
+
+		for ( int j = i; j < rowCount; ++j )
+		{
+			if ( rows[j].lowerOffset < 0 ) continue;
+			for ( int endpointI = 0; endpointI < 2; ++endpointI )
+			{
+				int bodyIdI = endpointI == 0 ? limitRow->sim->bodyIdA : limitRow->sim->bodyIdB;
+				if ( limitRow->index[endpointI] == B3_NULL_INDEX ) continue;
+				for ( int endpointJ = 0; endpointJ < 2; ++endpointJ )
+				{
+					int bodyIdJ = endpointJ == 0 ? rows[j].sim->bodyIdA : rows[j].sim->bodyIdB;
+					if ( bodyIdI != bodyIdJ || rows[j].index[endpointJ] == B3_NULL_INDEX ) continue;
+					float signI = endpointI == 0 ? -1.0f : 1.0f;
+					float signJ = endpointJ == 0 ? -1.0f : 1.0f;
+					float response = signI * signJ * b3ExperimentJacobianResponse(
+						b3Vec3_zero, limitRow->twistAxis, b3Vec3_zero, rows[j].twistAxis,
+						limitRow->inverseMass[endpointI], limitRow->inverseInertia[endpointI] );
+					int pairsI[2] = { limitRow->lowerOffset, limitRow->upperOffset };
+					int pairsJ[2] = { rows[j].lowerOffset, rows[j].upperOffset };
+					for ( int a = 0; a < 2; ++a )
+					{
+						for ( int b = 0; b < 2; ++b )
+						{
+							int oi = pairsI[a], oj = pairsJ[b];
+							if ( oj < oi ) continue;
+							float signedResponse = ( a == b ? response : -response );
+							matrix[(size_t)oi * dimension + oj] += signedResponse;
+							if ( oi != oj ) matrix[(size_t)oj * dimension + oi] += signedResponse;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// Native point constraints compute:
