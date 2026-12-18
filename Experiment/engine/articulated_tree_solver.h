@@ -24,6 +24,10 @@ typedef struct b3ExperimentArticulatedStats
 	unsigned long long totalActiveSetIterations;
 	unsigned long long boundedSolveCount;
 	unsigned long long boundedLinearMaxIterationCount;
+	double gatherMicroseconds;
+	double systemMicroseconds;
+	double backendMicroseconds;
+	double commitMicroseconds;
 	double maximumRelativeResidual;
 	double maximumInnerLinearResidual;
 	double maximumFailedInnerLinearResidual;
