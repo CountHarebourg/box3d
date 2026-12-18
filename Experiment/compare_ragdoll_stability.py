@@ -37,6 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--expect-backend", choices=("CG", "LDLT"))
     parser.add_argument("--repeats", default=6, type=int)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
@@ -48,6 +49,8 @@ def main():
     for case in accuracy_cases():
         result = {name: invoke(path, case) for name, path in builds.items()}
         n, c = result["native"], result["candidate"]
+        if args.expect_backend and c.get("backend") != args.expect_backend:
+            raise ValueError(f"candidate backend mismatch: expected {args.expect_backend}, got {c.get('backend')}")
         report["accuracy"].append({"args": case, **result})
         if c["scene"] in (0, 1) and not c["soft"] and (
                 c["solver_solved_islands"] == 0 or c["solver_fallback_islands"] != 0):
@@ -87,6 +90,8 @@ def main():
             for i in range(args.repeats):
                 order = tuple(builds) if i % 2 == 0 else tuple(reversed(builds))
                 samples.append({name: invoke(builds[name], case) for name in order})
+                if args.expect_backend and samples[-1]["candidate"].get("backend") != args.expect_backend:
+                    raise ValueError(f"candidate backend mismatch during timing: expected {args.expect_backend}")
             ratios = {m: statistics.median(row["candidate"][m] / row["native"][m] for row in samples) for m in TIMING}
             report["timing"].append({"args": case, "samples": samples, "candidate_over_native": ratios,
                                      "passed": all(r <= 1 for r in ratios.values())})
