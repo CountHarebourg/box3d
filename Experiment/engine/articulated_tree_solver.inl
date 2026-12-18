@@ -679,6 +679,8 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAccumulatedImpulse[b3ExperimentTreeMaxJoints];
 	b3Vec2 newAngularImpulse[b3ExperimentTreeMaxJoints];
+	float newLowerImpulse[b3ExperimentTreeMaxJoints] = { 0.0f };
+	float newUpperImpulse[b3ExperimentTreeMaxJoints] = { 0.0f };
 	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies] = { NULL };
 
 	// Preflight every cache and body update first. A bad value must not leave
@@ -688,6 +690,16 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		if ( rows[i].accumulatedImpulse == NULL )
 		{
 			return false;
+		}
+		if ( rows[i].lowerOffset >= 0 )
+		{
+			float lower = solution[rows[i].lowerOffset];
+			float upper = solution[rows[i].upperOffset];
+			if ( !b3ExperimentIsFinite( lower ) || !b3ExperimentIsFinite( upper ) ||
+				 lower < -1.0e-6f || upper < -1.0e-6f )
+				return false;
+			newLowerImpulse[i] = fmaxf( 0.0f, lower );
+			newUpperImpulse[i] = fmaxf( 0.0f, upper );
 		}
 		int o = rows[i].offset;
 		b3Vec3 impulse = { solution[o], solution[o + 1], solution[o + 2] };
@@ -759,75 +771,24 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		}
 	}
 
-	// Project native twist limits on the provisional coupled velocities.
-	// Keep the limit caches transactional as well. This is a split
-	// projection reference, not yet a monolithic bounded solve.
-	float lower[b3ExperimentTreeMaxJoints] = { 0 };
-	float upper[b3ExperimentTreeMaxJoints] = { 0 };
+	// Apply the bounded lower/upper impulses as part of the same coupled
+	// velocity update. These are total accumulated impulses; subtract the
+	// warm-start cache to obtain the incremental body response.
 	for ( int i = 0; i < rowCount; ++i )
 	{
-		if ( rows[i].dofs != 5 || !rows[i].sim->revoluteJoint.enableLimit ) continue;
+		if ( rows[i].lowerOffset < 0 ) continue;
 		b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
-		lower[i] = joint->lowerImpulse;
-		upper[i] = joint->upperImpulse;
-		if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
-			 lower[i] < 0.0f || upper[i] < 0.0f ) return false;
-	}
-	// Use extra limit-repair passes only when the joint graph actually branches.
-	// On chains, additional sequential projections can over-correct the native
-	// limit response and worsen the trajectory.
-	int jointDegree[b3ExperimentTreeMaxBodies] = { 0 };
-	bool hasBranchingBody = false;
-	for ( int i = 0; i < rowCount; ++i )
-	{
-		for ( int endpoint = 0; endpoint < 2; ++endpoint )
-		{
-			if ( rows[i].index[endpoint] == B3_NULL_INDEX ) continue;
-			int node = rows[i].islandIndex[endpoint];
-			if ( node >= 0 && node < bodyCount && node < b3ExperimentTreeMaxBodies )
-			{
-				if ( ++jointDegree[node] > 2 ) hasBranchingBody = true;
-			}
-		}
-	}
-	int limitRepairSweeps = 4;
-	for ( int sweep = 0; sweep < limitRepairSweeps; ++sweep )
-	{
-		for ( int i = 0; i < rowCount; ++i )
-		{
-			if ( rows[i].dofs != 5 || !rows[i].sim->revoluteJoint.enableLimit ) continue;
-			b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
-			int a = rows[i].index[0] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[0];
-			int b = rows[i].index[1] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[1];
-			b3Quat qa = a < 0 ? joint->frameA.q : b3MulQuat( bodyStates[a]->deltaRotation, joint->frameA.q );
-			b3Quat qb = b < 0 ? joint->frameB.q : b3MulQuat( bodyStates[b]->deltaRotation, joint->frameB.q );
-			if ( b3DotQuat( qa, qb ) < 0.0f ) qb = b3NegateQuat( qb );
-			float angle = b3GetTwistAngle( b3InvMulQuat( qa, qb ) );
-			b3Vec3 axis = joint->rotationAxisZ;
-			b3Vec3 ga = a < 0 ? b3Vec3_zero : b3MulMV( rows[i].inverseInertia[0], axis );
-			b3Vec3 gb = b < 0 ? b3Vec3_zero : b3MulMV( rows[i].inverseInertia[1], axis );
-			float k = b3Dot( axis, b3Add( ga, gb ) );
-			if ( !b3ExperimentIsFinite( k ) || k <= 0.0f || !b3ExperimentIsFinite( angle ) ) return false;
-			b3Vec3 wa = a < 0 ? b3Vec3_zero : newAngularVelocity[a];
-			b3Vec3 wb = b < 0 ? b3Vec3_zero : newAngularVelocity[b];
-			float speed = b3Dot( b3Sub( wb, wa ), axis );
-			// This is a post-coupling repair, not another native limit
-			// iteration. Native solving has already handled penetration and
-			// cache release; only add impulses needed to stop new outward motion.
-			float loBias = fmaxf( angle - joint->lowerAngle, 0.0f ) * context->inv_h;
-			float hiBias = fmaxf( joint->upperAngle - angle, 0.0f ) * context->inv_h;
-			float dl = fmaxf( -( speed + loBias ) / k, 0.0f );
-			lower[i] += dl;
-			speed += k * dl;
-			float du = fmaxf( ( speed - hiBias ) / k, 0.0f );
-			upper[i] += du;
-			float impulse = dl - du;
-			if ( a >= 0 ) newAngularVelocity[a] = b3MulSub( newAngularVelocity[a], impulse, ga );
-			if ( b >= 0 ) newAngularVelocity[b] = b3MulAdd( newAngularVelocity[b], impulse, gb );
-			if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
-				 ( a >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[a] ) ) ||
-				 ( b >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[b] ) ) ) return false;
-		}
+		float delta = ( newLowerImpulse[i] - joint->lowerImpulse ) -
+			( newUpperImpulse[i] - joint->upperImpulse );
+		b3Vec3 gA = b3MulMV( rows[i].inverseInertia[0], rows[i].twistAxis );
+		b3Vec3 gB = b3MulMV( rows[i].inverseInertia[1], rows[i].twistAxis );
+		int a = rows[i].index[0] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[0];
+		int b = rows[i].index[1] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[1];
+		if ( a >= 0 ) newAngularVelocity[a] = b3MulSub( newAngularVelocity[a], delta, gA );
+		if ( b >= 0 ) newAngularVelocity[b] = b3MulAdd( newAngularVelocity[b], delta, gB );
+		if ( ( a >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[a] ) ) ||
+			 ( b >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[b] ) ) )
+			return false;
 	}
 
 	// All outputs are now known finite; commit the complete coupled update.
@@ -839,6 +800,11 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			*rows[i].angularImpulse = newAngularImpulse[i];
 			rows[i].sim->revoluteJoint.perpAxisX = rows[i].angularAxis[0];
 			rows[i].sim->revoluteJoint.perpAxisY = rows[i].angularAxis[1];
+			if ( rows[i].lowerOffset >= 0 )
+			{
+				rows[i].sim->revoluteJoint.lowerImpulse = newLowerImpulse[i];
+				rows[i].sim->revoluteJoint.upperImpulse = newUpperImpulse[i];
+			}
 			if ( rows[i].sim->revoluteJoint.enableLimit )
 			{
 				rows[i].sim->revoluteJoint.lowerImpulse = lower[i];
