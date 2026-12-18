@@ -3,6 +3,19 @@ project(box3d_solver_experiment LANGUAGES C CXX)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+# The repository applies this deterministic-math option directory-wide. The
+# private experiment targets live in this parent directory, so mirror it on
+# every experiment target (including the benchmark and shared humanoid code).
+function(b3_experiment_set_deterministic_math target)
+	if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+		if (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+			target_compile_options(${target} PRIVATE /clang:-ffp-contract=off)
+		else()
+			target_compile_options(${target} PRIVATE -ffp-contract=off)
+		endif()
+	endif()
+endfunction()
+
 # Reuse the repository's top-level configuration and compiler feature selection.
 # The ordinary engine target is not linked into this experiment.
 set(BOX3D_SAMPLES OFF CACHE BOOL "" FORCE)
@@ -75,13 +88,7 @@ foreach(feature BOX3D_EXPERIMENTAL_AXIAL_STACKS BOX3D_EXPERIMENTAL_SUPPORT_CHAIN
 	endif()
 endforeach()
 target_compile_options(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_OPTIONS})
-if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-	if (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-		target_compile_options(box3d_experiment PRIVATE /clang:-ffp-contract=off)
-	else()
-		target_compile_options(box3d_experiment PRIVATE -ffp-contract=off)
-	endif()
-endif()
+b3_experiment_set_deterministic_math(box3d_experiment)
 if (MSVC)
 	if (CMAKE_C_COMPILER_ID STREQUAL "Clang")
 		target_compile_options(box3d_experiment PRIVATE /W4 -Wmissing-prototypes)
@@ -110,6 +117,7 @@ endif()
 
 # The humanoid benchmark needs only shared/human.c, not the entire shared library.
 add_library(experiment_human STATIC ../shared/human.c ../shared/utils.c)
+b3_experiment_set_deterministic_math(experiment_human)
 target_include_directories(experiment_human PUBLIC ../shared)
 target_link_libraries(experiment_human PUBLIC box3d_experiment)
 set_target_properties(experiment_human PROPERTIES
@@ -123,6 +131,7 @@ set_target_properties(experiment_human PROPERTIES
 # test binary twice across the two backend build directories.
 if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
 	add_executable(experiment_linear_solver_checks linear_solver_checks.c)
+	b3_experiment_set_deterministic_math(experiment_linear_solver_checks)
 	target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_link_libraries(experiment_linear_solver_checks PRIVATE box3d_experiment)
 	if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
@@ -137,6 +146,7 @@ if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
 endif()
 
 add_executable(experiment_ragdoll_stability ragdoll_stability.cpp)
+b3_experiment_set_deterministic_math(experiment_ragdoll_stability)
 target_include_directories(experiment_ragdoll_stability PRIVATE ../shared engine)
 if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
 	target_compile_definitions(experiment_ragdoll_stability PRIVATE BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
