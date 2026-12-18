@@ -141,7 +141,7 @@ set_target_properties(experiment_ragdoll_stability PROPERTIES
 	CXX_STANDARD_REQUIRED YES
 	CXX_EXTENSIONS NO
 )
-target_link_libraries(experiment_ragdoll_stability PRIVATE box3d_experiment experiment_human)
+target_link_libraries(experiment_ragdoll_stability PRIVATE experiment_human)
 
 if (BOX3D_COMPILE_WARNING_AS_ERROR)
 	set_target_properties(experiment_linear_solver_checks experiment_ragdoll_stability experiment_human PROPERTIES
