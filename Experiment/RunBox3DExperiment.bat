@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix6
+echo Runner version: 2026-12-18-fix7
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -186,6 +186,11 @@ if errorlevel 1 goto :failed
 set "STAGE=LDLT revolute chain"
 "!LDLT_EXE!" 1 100 1 1 360 18 > "%OUT%\ldlt_revolute_chain.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
+set "STAGE=Verify benchmark backend identities"
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2], 'wrong backend: '+str(d.get('backend'))" "%OUT%\cg_spherical_chain.json" CG >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2], 'wrong backend: '+str(d.get('backend'))" "%OUT%\ldlt_spherical_chain.json" LDLT >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
 set "STAGE=Native humanoid impact baseline"
 "!NATIVE_EXE!" 2 0 1 1 360 18 > "%OUT%\native_humanoid_impact.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
@@ -199,13 +204,13 @@ if errorlevel 1 goto :failed
 if "%BOX3D_FULL_SUITE%"=="1" (
   echo [7/7] Running full paired suite. This can take a while...
   set "STAGE=Full CG versus native comparison"
-  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
+  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --expect-backend CG --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
   if errorlevel 1 (
     set "FAILED=1"
     >> "%LOG%" echo WARNING: CG full comparison reported regressions. See comparison_cg.txt and comparison_cg.json.
   )
   set "STAGE=Full LDLT versus native comparison"
-  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
+  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --expect-backend LDLT --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
   if errorlevel 1 (
     set "FAILED=1"
     >> "%LOG%" echo WARNING: LDLT full comparison reported regressions. See comparison_ldlt.txt and comparison_ldlt.json.
