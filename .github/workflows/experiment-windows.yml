@@ -77,7 +77,7 @@ jobs:
               if ($data.backend -ne $case.backend) { $failures += "$($case.backend) scene $scene reported backend $($data.backend)" }
               if ($data.solver_solved_islands -le 0) { $failures += "$($case.backend) scene $scene solved no articulated islands" }
               if ($data.solver_fallback_islands -ne 0) {
-                $failures += "$($case.backend) scene $scene fallback: attempted=$($data.solver_attempted_islands), eligible=$($data.solver_eligible_islands), solved=$($data.solver_solved_islands), fallback=$($data.solver_fallback_islands), residual=$($data.solver_max_relative_residual)"
+                $failures += "$($case.backend) scene $scene fallback: attempted=$($data.solver_attempted_islands), eligible=$($data.solver_eligible_islands), solved=$($data.solver_solved_islands), fallback=$($data.solver_fallback_islands), gather=$($data.solver_gather_fallback_islands), linear=$($data.solver_linear_solve_fallback_islands), maxIter=$($data.solver_linear_max_iteration_fallback_islands), breakdown=$($data.solver_linear_breakdown_fallback_islands), residualReject=$($data.solver_linear_residual_fallback_islands), invalid=$($data.solver_linear_invalid_fallback_islands), commit=$($data.solver_commit_fallback_islands), residual=$($data.solver_max_relative_residual)"
               }
               if ($data.solver_max_relative_residual -gt 2e-4) { $failures += "$($case.backend) scene $scene residual $($data.solver_max_relative_residual) exceeded limit" }
             }
