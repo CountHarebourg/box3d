@@ -340,17 +340,28 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 			value -= factor[(size_t)j * n + i] * rhs[j];
 		}
 		rhs[i] = value;
-		if ( !b3ExperimentFinite( value ) )
+		if ( !b3ExperimentFinite( value ) || fabs( value ) > FLT_MAX )
 		{
 			free( factor ); free( diagonal ); free( rhs );
 			return b3_experimentLinearBreakdown;
 		}
 		x[i] = (float)value;
+		if ( !b3ExperimentFinite( x[i] ) )
+		{
+			free( factor ); free( diagonal ); free( rhs );
+			return b3_experimentLinearBreakdown;
+		}
 	}
 
 	double rhsNormSquared = b3ExperimentDot( n, b, b );
 	double relativeResidual = b3ExperimentDenseRelativeResidual( n, matrix, b, x );
 	double finalResidual = relativeResidual * fmax( sqrt( rhsNormSquared ), 1.0 );
+	if ( !b3ExperimentFinite( relativeResidual ) || !b3ExperimentFinite( finalResidual ) )
+	{
+		b3ExperimentSetStats( stats, 0, fmax( sqrt( rhsNormSquared ), 1.0 ), INFINITY );
+		free( factor ); free( diagonal ); free( rhs );
+		return b3_experimentLinearBreakdown;
+	}
 	b3ExperimentSetStats( stats, 0, fmax( sqrt( rhsNormSquared ), 1.0 ), finalResidual );
 	if ( stats != NULL )
 	{
