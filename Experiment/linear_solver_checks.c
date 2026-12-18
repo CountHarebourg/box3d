@@ -109,14 +109,15 @@ static int RunCase( int n )
 	double stressTarget = fmax( 1.0e-8, 1.0e-6 * rhsNorm ) / fmax( rhsNorm, 1.0 );
 	int stressHonest = isfinite( stressResidual ) &&
 		( ( stressStatus == b3_experimentLinearConverged && stressResidual <= stressTarget * 1.05 ) ||
-		  ( stressStatus != b3_experimentLinearConverged && stressResidual > stressTarget ) );
+		  ( ( stressStatus == b3_experimentLinearMaxIterations || stressStatus == b3_experimentLinearBreakdown ) &&
+			stressResidual > stressTarget ) );
 	passed = passed && stressHonest;
 
 	printf( "{\"n\":%d,\"cg_status\":%d,\"cg_iterations\":%d,\"cg_residual\":%.9g,"
 		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_residual\":%.9g,"
 		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_residual\":%.9g,"
 		"\"cg_stress_no_false_convergence\":%s,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
-		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressResidual,
+		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressStats.iterations, stressResidual,
 		stressHonest ? "true" : "false", passed ? "true" : "false" );
 
 	free( dense ); free( b ); free( xCG ); free( xLDLT ); free( inverseDiagonal );
