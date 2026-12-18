@@ -59,10 +59,11 @@ The first adapter also requires a connected tree with at least two joints. It ne
 fails.
 
 The benchmark JSON reports the selected backend, attempted / eligible /
-solved / fallback solve-pass counts, CG iterations, LDLᵀ factorization steps,
-and maximum measured relative residual. The iteration and factorization
-counters are intentionally separate and must not be compared as if they were
-the same unit. A low linear residual alone is not a physics pass:
+solved / fallback solve-pass counts, fallback causes (gather, linear solve,
+max-iteration, breakdown, residual rejection, invalid system, or commit),
+CG iterations, LDLᵀ factorization steps, and maximum measured relative
+residual. The iteration and factorization counters are intentionally separate
+and must not be compared as if they were the same unit. A low linear residual alone is not a physics pass:
 ragdoll stretch, angular violations, escapes, energy invariants and paired
 timing still matter.
 
