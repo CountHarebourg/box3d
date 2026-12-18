@@ -90,6 +90,11 @@ cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --par
 if errorlevel 1 goto :failed
 
 set "NATIVE_EXE=%BUILD%\native\bin\Release\ragdoll_stability.exe"
+if not exist "!NATIVE_EXE!" (
+  set "STAGE=Locate native benchmark executable"
+  echo ERROR: Native benchmark executable missing: !NATIVE_EXE!
+  goto :failed
+)
 if not defined NATIVE_EXE (
   set "STAGE=Locate native benchmark executable"
   echo ERROR: Could not locate ragdoll_stability executable.
