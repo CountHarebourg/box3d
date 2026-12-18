@@ -29,7 +29,7 @@ static double b3ExperimentNorm( int n, const float* x )
 	return sqrt( b3ExperimentDot( n, x, x ) );
 }
 
-static void b3ExperimentSetStats( b3ExperimentLinearStats* stats, int iterations, double initial, double final )
+static void b3ExperimentSetStats( b3ExperimentLinearStats* stats, int iterations, double initial, double final, double rhsNorm )
 {
 	if ( stats == NULL )
 	{
@@ -39,7 +39,7 @@ static void b3ExperimentSetStats( b3ExperimentLinearStats* stats, int iterations
 	stats->iterations = iterations;
 	stats->initialResidual = initial;
 	stats->finalResidual = final;
-	stats->relativeResidual = final / fmax( initial, DBL_MIN );
+	stats->relativeResidual = final / fmax( rhsNorm, 1.0 );
 }
 
 b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn* apply, void* context,
@@ -95,7 +95,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 	double target = fmax( absoluteTolerance, relativeTolerance * normB );
 	if ( stats != NULL )
 	{
-		b3ExperimentSetStats( stats, 0, initialResidual, residual );
+		b3ExperimentSetStats( stats, 0, initialResidual, residual, normB );
 	}
 
 	if ( residual <= target )
@@ -120,7 +120,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		double breakdownFloor = DBL_EPSILON * sqrt( fmax( 0.0, pNormSquared * apNormSquared ) );
 		if ( !b3ExperimentFinite( pAp ) || !b3ExperimentFinite( apNormSquared ) || pAp <= breakdownFloor )
 		{
-			b3ExperimentSetStats( stats, iteration, initialResidual, residual );
+			b3ExperimentSetStats( stats, iteration, initialResidual, residual, normB );
 			free( work );
 			return b3_experimentLinearBreakdown;
 		}
@@ -128,7 +128,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		double alpha = rz / pAp;
 		if ( !b3ExperimentFinite( alpha ) )
 		{
-			b3ExperimentSetStats( stats, iteration, initialResidual, residual );
+			b3ExperimentSetStats( stats, iteration, initialResidual, residual, normB );
 			free( work );
 			return b3_experimentLinearBreakdown;
 		}
@@ -142,7 +142,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		residual = b3ExperimentNorm( n, r );
 		if ( !b3ExperimentFinite( residual ) )
 		{
-			b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+			b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual, normB );
 			free( work );
 			return b3_experimentLinearBreakdown;
 		}
@@ -158,7 +158,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 			{
 				if ( !b3ExperimentFinite( ap[i] ) )
 				{
-					b3ExperimentSetStats( stats, iteration + 1, initialResidual, INFINITY );
+					b3ExperimentSetStats( stats, iteration + 1, initialResidual, INFINITY, normB );
 					free( work );
 					return b3_experimentLinearBreakdown;
 				}
@@ -167,13 +167,13 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 			residual = b3ExperimentNorm( n, r );
 			if ( !b3ExperimentFinite( residual ) )
 			{
-				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual, normB );
 				free( work );
 				return b3_experimentLinearBreakdown;
 			}
 			if ( residual <= target )
 			{
-				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual, normB );
 				free( work );
 				return b3_experimentLinearConverged;
 			}
@@ -185,7 +185,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 			rz = b3ExperimentDot( n, r, z );
 			if ( !b3ExperimentFinite( rz ) || rz <= 0.0 )
 			{
-				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual, normB );
 				free( work );
 				return b3_experimentLinearBreakdown;
 			}
@@ -200,7 +200,7 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		double nextRz = b3ExperimentDot( n, r, z );
 		if ( !b3ExperimentFinite( nextRz ) || nextRz <= 0.0 )
 		{
-			b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+			b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual, normB );
 			free( work );
 			return b3_experimentLinearBreakdown;
 		}
@@ -220,14 +220,14 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 	{
 		if ( !b3ExperimentFinite( ap[i] ) )
 		{
-			b3ExperimentSetStats( stats, maxIterations, initialResidual, INFINITY );
+			b3ExperimentSetStats( stats, maxIterations, initialResidual, INFINITY, normB );
 			free( work );
 			return b3_experimentLinearBreakdown;
 		}
 		r[i] = b[i] - ap[i];
 	}
 	residual = b3ExperimentNorm( n, r );
-	b3ExperimentSetStats( stats, maxIterations, initialResidual, residual );
+	b3ExperimentSetStats( stats, maxIterations, initialResidual, residual, normB );
 	if ( residual <= target )
 	{
 		free( work );
@@ -358,11 +358,11 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	double finalResidual = relativeResidual * fmax( sqrt( rhsNormSquared ), 1.0 );
 	if ( !b3ExperimentFinite( relativeResidual ) || !b3ExperimentFinite( finalResidual ) )
 	{
-		b3ExperimentSetStats( stats, 0, fmax( sqrt( rhsNormSquared ), 1.0 ), INFINITY );
+		b3ExperimentSetStats( stats, 0, sqrt( rhsNormSquared ), INFINITY, sqrt( rhsNormSquared ) );
 		free( factor ); free( diagonal ); free( rhs );
 		return b3_experimentLinearBreakdown;
 	}
-	b3ExperimentSetStats( stats, 0, fmax( sqrt( rhsNormSquared ), 1.0 ), finalResidual );
+	b3ExperimentSetStats( stats, 0, sqrt( rhsNormSquared ), finalResidual, sqrt( rhsNormSquared ) );
 	if ( stats != NULL )
 	{
 		stats->factorizationSteps = n;
