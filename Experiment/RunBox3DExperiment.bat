@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix3
+echo Runner version: 2026-12-18-fix4
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -227,9 +227,9 @@ rem Package logging is kept OUTSIDE the source folder so the ZIP tool never
 rem tries to read a log file that CMD currently has open for redirection.
 if exist "%ZIP%" del /f /q "%ZIP%"
 if exist "%ZIP%.tmp" del /f /q "%ZIP%.tmp"
+if exist "%ZIP%.tmp.zip" del /f /q "%ZIP%.tmp.zip"
 if exist "%PACKLOG%" del /f /q "%PACKLOG%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "$ErrorActionPreference='Stop'; $src='%OUT%'; $dst='%ZIP%'; $tmp=[IO.Path]::ChangeExtension($dst,'tmp.zip'); try { Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }; [IO.Compression.ZipFile]::CreateFromDirectory($src,$tmp,[IO.Compression.CompressionLevel]::Optimal,$false); if (!(Test-Path -LiteralPath $tmp)) { throw 'Temporary ZIP was not created' }; $tmpInfo=Get-Item -LiteralPath $tmp; if ($tmpInfo.Length -le 0) { throw 'Temporary ZIP is empty' }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Move-Item -LiteralPath $tmp -Destination $dst -Force; if (!(Test-Path -LiteralPath $dst)) { throw 'Final ZIP is missing' }; $finalInfo=Get-Item -LiteralPath $dst; if ($finalInfo.Length -le 0) { throw 'Final ZIP is empty' }; Write-Output ('ZIP_CREATED=' + $dst); Write-Output ('ZIP_BYTES=' + (Get-Item -LiteralPath $dst).Length) } catch { Write-Error $_; exit 1 }" > "%PACKLOG%" 2>&1
+python -c "import os,zipfile; src=r'%OUT%'; dst=r'%ZIP%'; tmp=dst+'.tmp'; z=zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(root,name),os.path.relpath(os.path.join(root,name),src)) for root,dirs,files in os.walk(src) for name in files]; z.close(); assert os.path.isfile(tmp) and os.path.getsize(tmp)>0, 'temporary ZIP missing or empty'; os.replace(tmp,dst); assert os.path.isfile(dst) and os.path.getsize(dst)>0, 'final ZIP missing or empty'; print('ZIP_CREATED='+dst); print('ZIP_BYTES='+str(os.path.getsize(dst)))" > "%PACKLOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: Could not create results ZIP. Packaging details:
   type "%PACKLOG%"
