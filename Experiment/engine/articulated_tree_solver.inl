@@ -22,6 +22,7 @@
 enum
 {
 	b3ExperimentTreeMaxJoints = 16,
+	b3ExperimentTreeMaxBodies = b3ExperimentTreeMaxJoints + 1,
 	b3ExperimentTreeMaxDofs = 3 * b3ExperimentTreeMaxJoints,
 };
 
@@ -41,6 +42,7 @@ typedef struct b3ExperimentTreeRow
 {
 	b3JointSim* sim;
 	int index[2];
+	int islandIndex[2];
 	float inverseMass[2];
 	b3Matrix3 inverseInertia[2];
 	b3Vec3 anchor[2];
@@ -58,6 +60,12 @@ typedef struct b3ExperimentDenseOperator
 static bool b3ExperimentIsFinite( double value )
 {
 	return isfinite( value ) != 0;
+}
+
+static bool b3ExperimentIsFiniteVec3( b3Vec3 value )
+{
+	return b3ExperimentIsFinite( value.x ) && b3ExperimentIsFinite( value.y ) &&
+		b3ExperimentIsFinite( value.z );
 }
 
 static b3Matrix3 b3ExperimentTreeResponse( b3Vec3 ri, b3Vec3 rj, float inverseMass, b3Matrix3 inverseInertia )
@@ -176,6 +184,7 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 				state[endpoint] = context->states + row->index[endpoint];
 				node[endpoint] = body->islandIndex;
 			}
+			row->islandIndex[endpoint] = node[endpoint];
 			row->anchor[endpoint] = b3RotateVector( state[endpoint]->deltaRotation, frame[endpoint] );
 		}
 
@@ -371,6 +380,97 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	return true;
 }
 
+static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3ExperimentTreeRow* rows,
+	b3StepContext* context, const float* solution )
+{
+	b3Vec3 linearDelta[b3ExperimentTreeMaxBodies];
+	b3Vec3 angularDelta[b3ExperimentTreeMaxBodies];
+	b3Vec3 newLinearVelocity[b3ExperimentTreeMaxBodies];
+	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
+	b3Vec3 newAccumulatedImpulse[b3ExperimentTreeMaxJoints];
+	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies];
+	memset( linearDelta, 0, sizeof( linearDelta ) );
+	memset( angularDelta, 0, sizeof( angularDelta ) );
+	memset( bodyStates, 0, sizeof( bodyStates ) );
+
+	// Preflight every cache and body update first. A bad value must not leave
+	// an island with only some of its coupled impulses applied.
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
+		b3Vec3 oldImpulse = *rows[i].accumulatedImpulse;
+		newAccumulatedImpulse[i] = b3Add( oldImpulse, impulse );
+		if ( !b3ExperimentIsFiniteVec3( impulse ) || !b3ExperimentIsFiniteVec3( oldImpulse ) ||
+			 !b3ExperimentIsFiniteVec3( newAccumulatedImpulse[i] ) )
+		{
+			return false;
+		}
+
+		for ( int endpoint = 0; endpoint < 2; ++endpoint )
+		{
+			int index = rows[i].index[endpoint];
+			if ( index == B3_NULL_INDEX )
+			{
+				continue;
+			}
+
+			int node = rows[i].islandIndex[endpoint];
+			if ( node < 0 || node >= bodyCount || node >= b3ExperimentTreeMaxBodies ||
+				 !b3ExperimentIsFinite( rows[i].inverseMass[endpoint] ) ||
+				 rows[i].inverseMass[endpoint] <= 0.0f )
+			{
+				return false;
+			}
+
+			b3BodyState* state = context->states + index;
+			if ( bodyStates[node] != NULL && bodyStates[node] != state )
+			{
+				return false;
+			}
+			bodyStates[node] = state;
+
+			b3Vec3 signedImpulse = endpoint == 0 ? b3Neg( impulse ) : impulse;
+			linearDelta[node] = b3MulAdd( linearDelta[node], rows[i].inverseMass[endpoint], signedImpulse );
+			b3Vec3 angularImpulse = b3MulMV( rows[i].inverseInertia[endpoint],
+				b3Cross( rows[i].anchor[endpoint], signedImpulse ) );
+			angularDelta[node] = b3Add( angularDelta[node], angularImpulse );
+			if ( !b3ExperimentIsFiniteVec3( linearDelta[node] ) ||
+				 !b3ExperimentIsFiniteVec3( angularDelta[node] ) )
+			{
+				return false;
+			}
+		}
+	}
+
+	for ( int node = 0; node < bodyCount; ++node )
+	{
+		b3BodyState* state = bodyStates[node];
+		if ( state == NULL )
+		{
+			return false;
+		}
+		newLinearVelocity[node] = b3Add( state->linearVelocity, linearDelta[node] );
+		newAngularVelocity[node] = b3Add( state->angularVelocity, angularDelta[node] );
+		if ( !b3ExperimentIsFiniteVec3( newLinearVelocity[node] ) ||
+			 !b3ExperimentIsFiniteVec3( newAngularVelocity[node] ) )
+		{
+			return false;
+		}
+	}
+
+	// All outputs are now known finite; commit the complete coupled update.
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		*rows[i].accumulatedImpulse = newAccumulatedImpulse[i];
+	}
+	for ( int node = 0; node < bodyCount; ++node )
+	{
+		bodyStates[node]->linearVelocity = newLinearVelocity[node];
+		bodyStates[node]->angularVelocity = newAngularVelocity[node];
+	}
+	return true;
+}
+
 static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island* island, bool useBias )
 {
 	++b3ExperimentTreeStats.attemptedIslands;
@@ -389,7 +489,7 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 		++b3ExperimentTreeStats.fallbackIslands;
 		return;
 	}
-	++b3ExperimentTreeStats.solvedIslands;
+
 	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
 	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
 	if ( linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
@@ -397,27 +497,12 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
 	}
 
-	// Commit only after the complete system has converged and all components
-	// have passed finite checks. No partial impulse writes on solver failure.
-	for ( int i = 0; i < rowCount; ++i )
+	if ( !b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution ) )
 	{
-		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
-		*rows[i].accumulatedImpulse = b3Add( *rows[i].accumulatedImpulse, impulse );
-
-		for ( int endpoint = 0; endpoint < 2; ++endpoint )
-		{
-			int index = rows[i].index[endpoint];
-			if ( index == B3_NULL_INDEX )
-			{
-				continue;
-			}
-			b3BodyState* state = context->states + index;
-			b3Vec3 signedImpulse = endpoint == 0 ? b3Neg( impulse ) : impulse;
-			state->linearVelocity = b3MulAdd( state->linearVelocity, rows[i].inverseMass[endpoint], signedImpulse );
-			state->angularVelocity = b3Add( state->angularVelocity,
-				b3MulMV( rows[i].inverseInertia[endpoint], b3Cross( rows[i].anchor[endpoint], signedImpulse ) ) );
-		}
+		++b3ExperimentTreeStats.fallbackIslands;
+		return;
 	}
+	++b3ExperimentTreeStats.solvedIslands;
 }
 
 static void b3SolveExperimentArticulatedTrees( b3StepContext* context, bool useBias )
