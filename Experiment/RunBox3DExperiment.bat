@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix15
+echo Runner version: 2026-12-18-fix16
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "COMMON_FLAGS=-DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_SANITIZE=OFF -DBOX3D_PROFILE=OFF -DBOX3D_DOUBLE_PRECISION=OFF -DBOX3D_DISABLE_SIMD=OFF -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=OFF -DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=OFF -DBOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS=OFF -DBOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS=OFF -DBUILD_SHARED_LIBS=OFF"
@@ -94,6 +94,7 @@ cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --par
 if errorlevel 1 goto :failed
 
 set "NATIVE_EXE=%BUILD%\native\bin\Release\ragdoll_stability.exe"
+if not exist "!NATIVE_EXE!" set "NATIVE_EXE=%BUILD%\native\bin\ragdoll_stability.exe"
 if not exist "!NATIVE_EXE!" (
   set "STAGE=Locate native benchmark executable"
   echo ERROR: Native benchmark executable missing: !NATIVE_EXE!
@@ -149,8 +150,11 @@ rem Multi-config Visual Studio generators place Release executables in bin\Relea
 rem Do not recursively search: CMake's ZERO_CHECK target also contains stale
 rem files with the same executable names and must never be launched.
 set "CG_EXE=%BUILD%\cg\bin\Release\experiment_ragdoll_stability.exe"
+if not exist "!CG_EXE!" set "CG_EXE=%BUILD%\cg\bin\experiment_ragdoll_stability.exe"
 set "LDLT_EXE=%BUILD%\ldlt\bin\Release\experiment_ragdoll_stability.exe"
+if not exist "!LDLT_EXE!" set "LDLT_EXE=%BUILD%\ldlt\bin\experiment_ragdoll_stability.exe"
 set "CG_CHECK=%BUILD%\cg\bin\Release\experiment_linear_solver_checks.exe"
+if not exist "!CG_CHECK!" set "CG_CHECK=%BUILD%\cg\bin\experiment_linear_solver_checks.exe"
 if not exist "!CG_EXE!" (
   set "STAGE=Locate CG benchmark"
   echo ERROR: CG benchmark executable missing: !CG_EXE!
