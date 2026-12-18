@@ -102,6 +102,12 @@ static int RunCase( int n )
 	b3ExperimentLinearStatus stressStatus = b3ExperimentSolveCG( n, ApplyTridiagonal, &stressOp, b, xCG,
 		inverseDiagonal, 4 * n, 1.0e-6, 1.0e-8, &stressStats );
 	double stressResidual = b3ExperimentDenseRelativeResidual( n, dense, b, xCG );
+	for ( int i = 0; i < n; ++i )
+		xLDLT[i] = 0.0f;
+	b3ExperimentLinearStats stressLDLTStats = { 0 };
+	b3ExperimentLinearStatus stressLDLTStatus = b3ExperimentSolveLDLT( n, dense, b, xLDLT, 1.0e-12, &stressLDLTStats );
+	double stressLDLTResidual = b3ExperimentDenseRelativeResidual( n, dense, b, xLDLT );
+	int stressLDLTHonest = stressLDLTStatus == b3_experimentLinearConverged && isfinite( stressLDLTResidual );
 	double rhsNormSquared = 0.0;
 	for ( int i = 0; i < n; ++i )
 		rhsNormSquared += (double)b[i] * b[i];
@@ -111,14 +117,14 @@ static int RunCase( int n )
 		( ( stressStatus == b3_experimentLinearConverged && stressResidual <= stressTarget * 1.05 ) ||
 		  ( ( stressStatus == b3_experimentLinearMaxIterations || stressStatus == b3_experimentLinearBreakdown ) &&
 			stressResidual > stressTarget ) );
-	passed = passed && stressHonest;
+	passed = passed && stressHonest && stressLDLTHonest;
 
 	printf( "{\"n\":%d,\"cg_status\":%d,\"cg_iterations\":%d,\"cg_residual\":%.9g,"
 		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_residual\":%.9g,"
 		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_iterations\":%d,\"cg_stress_residual\":%.9g,"
-		"\"cg_stress_no_false_convergence\":%s,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
+		"\"cg_stress_no_false_convergence\":%s,\"ldlt_stress_status\":%d,\"ldlt_stress_residual\":%.9g,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
 		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressStats.iterations, stressResidual,
-		stressHonest ? "true" : "false", passed ? "true" : "false" );
+		stressHonest ? "true" : "false", stressLDLTStatus, stressLDLTResidual, passed ? "true" : "false" );
 
 	free( dense ); free( b ); free( xCG ); free( xLDLT ); free( inverseDiagonal );
 	return passed ? 0 : 1;
