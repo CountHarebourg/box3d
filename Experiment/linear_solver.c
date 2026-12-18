@@ -467,6 +467,9 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 	for ( int i = 0; i < n; ++i )
 	{
 		x[i] = 0.0f;
+		// Lower and upper limit rows can be exact opposites. Begin with all
+		// unilateral variables active so the first reduced matrix is SPD.
+		if ( i >= bilateralCount ) active[i] = 1;
 		if ( !b3ExperimentFinite( b[i] ) ) goto invalid_input;
 		rhsNormSquared += (double)b[i] * b[i];
 		for ( int j = 0; j < n; ++j )
