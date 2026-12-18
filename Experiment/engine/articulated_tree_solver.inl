@@ -291,14 +291,14 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	}
 
 	// Native point constraints compute:
-	// impulse = -massScale * K^-1 * (cdot + bias) - impulseScale * oldImpulse.
-	// For the coupled system this becomes K * deltaImpulse =
-	// massScale * rhs - impulseScale * K * oldImpulseVector. Do not scale K's
-	// diagonal blocks: that changes the physical system being solved.
-	// Preserve the native per-joint softness model. Each point constraint
-	// regularizes its own 3x3 effective-mass block; coupling off-diagonal
-	// blocks through cached impulses changes the damping model and destabilizes
-	// long articulated chains.
+	// delta = -massScale * Kii^-1 * (cdot + bias) - impulseScale * oldImpulse.
+	// For a coupled solve, retain each joint's diagonal Kii block and scale
+	// only cross-joint coupling by massScale:
+	// (massScale * K + impulseScale * blockdiag(Kii)) * delta =
+	// massScale * rhs - impulseScale * blockdiag(Kii) * oldImpulse.
+	// Dividing by massScale gives the normalized diagonal regularization below.
+	// This preserves the native per-joint softness model without applying
+	// cached impulses from other joints as damping terms.
 	if ( useBias )
 	{
 		for ( int i = 0; i < rowCount; ++i )
