@@ -288,7 +288,7 @@ echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
 echo Build cache is retained under Experiment\_build for faster reruns.
-echo Fast mode runs focused paired chain tests; full suite is opt-in in this BAT.
+echo Fast mode runs matched chain smoke tests; full differential timing is opt-in in this BAT.
 echo.
 pause
 exit /b %FAILED%
