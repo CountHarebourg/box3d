@@ -51,8 +51,9 @@ and measurement; it is not yet the sparse, linear-time large-island design.
 An island is rejected and remains entirely on the native path if it has
 contacts, loops, unsupported joint types, more than 16 joints, non-default
 joint softness, finite reaction thresholds, kinematic members, or more than
-one fixed root. The first adapter also requires a connected tree with at least
-two joints. It never writes partial impulses when assembly or the linear solve
+one static-body attachment. It permits either no static attachment or exactly
+one static attachment; branching from a static root is currently rejected.
+The first adapter also requires a connected tree with at least two joints. It never writes partial impulses when assembly or the linear solve
 fails.
 
 The benchmark JSON reports the selected backend, attempted / eligible /
@@ -118,9 +119,10 @@ The fast BAT validates backend identity, requires successful adapter coverage
 for both chain types, rejects unexpected chain fallbacks, and checks the
 reported residual. Both standalone numerical test suites run even if one
 fails; ragdoll smoke tests are skipped until both pass. The numerical unit
-test uses a better-conditioned SPD chain matrix and high-resolution timing;
+test uses a well-conditioned SPD chain matrix and high-resolution timing;
 CG periodically replaces its recursive residual with a true residual and
-restarts to prevent false convergence. Use the same compiler,
+restarts to prevent false convergence. The Windows CI workflow builds both
+backends and runs the same numerical and chain-coverage checks. Use the same compiler,
 Release configuration, machine and run conditions for paired timing. Do not
 use the humanoid contact case to claim adapter coverage:
 its fallback is intentional until a contact-coupled system is implemented.
