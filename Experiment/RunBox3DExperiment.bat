@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix9
+echo Runner version: 2026-12-18-fix10
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -249,7 +249,7 @@ if exist "%ZIP%" del /f /q "%ZIP%"
 if exist "%ZIP%.tmp" del /f /q "%ZIP%.tmp"
 if exist "%ZIP%.tmp.zip" del /f /q "%ZIP%.tmp.zip"
 if exist "%PACKLOG%" del /f /q "%PACKLOG%"
-python -c "import os,zipfile; src=r'%OUT%'; dst=r'%ZIP%'; tmp=dst+'.tmp'; z=zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(root,name),os.path.relpath(os.path.join(root,name),src)) for root,dirs,files in os.walk(src) for name in files]; z.close(); assert os.path.isfile(tmp) and os.path.getsize(tmp)>0, 'temporary ZIP missing or empty'; os.replace(tmp,dst); assert os.path.isfile(dst) and os.path.getsize(dst)>0, 'final ZIP missing or empty'; print('ZIP_CREATED='+dst); print('ZIP_BYTES='+str(os.path.getsize(dst)))" > "%PACKLOG%" 2>&1
+python "%EXP%\package_results.py" "%OUT%" "%ZIP%" > "%PACKLOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: Could not create results ZIP. Packaging details:
   type "%PACKLOG%"
