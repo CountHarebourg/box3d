@@ -3,6 +3,7 @@
 #include "linear_solver.h"
 
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -402,6 +403,26 @@ static void b3ExperimentApplyDenseMatrix( const float* x, float* y, void* contex
 	}
 }
 
+typedef struct b3ExperimentSparseApplyContext
+{
+	int n;
+	const int* offsets;
+	const int* columns;
+	const float* values;
+} b3ExperimentSparseApplyContext;
+
+static void b3ExperimentApplySparseMatrix( const float* x, float* y, void* context )
+{
+	const b3ExperimentSparseApplyContext* op = context;
+	for ( int i = 0; i < op->n; ++i )
+	{
+		double sum = 0.0;
+		for ( int k = op->offsets[i]; k < op->offsets[i + 1]; ++k )
+			sum += (double)op->values[k] * x[op->columns[k]];
+		y[i] = (float)sum;
+	}
+}
+
 static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float* matrix,
 	const float* rhs, float* solution, b3ExperimentLinearBackend backend,
 	b3ExperimentBoundedStats* stats )
@@ -428,8 +449,46 @@ static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float*
 			inverseDiagonal[i] = 1.0f / diagonal;
 		}
 		b3ExperimentDenseApplyContext context = { n, matrix };
-		status = b3ExperimentSolveCG( n, b3ExperimentApplyDenseMatrix, &context, rhs, solution,
-			inverseDiagonal, 16 * n, 2.0e-6, 2.0e-6, &linearStats );
+		// Exact structural zeros need not participate in Krylov products.
+		// Keep the dense path for small or substantially dense systems.
+		size_t nonzeros = 0;
+		size_t count = (size_t)n * n;
+		for ( size_t k = 0; k < count; ++k )
+			if ( matrix[k] != 0.0f ) ++nonzeros;
+		int* offsets = NULL;
+		int* columns = NULL;
+		float* values = NULL;
+		if ( n >= 16 && nonzeros <= count / 2 && nonzeros <= INT_MAX )
+		{
+			offsets = malloc( ( (size_t)n + 1 ) * sizeof( int ) );
+			columns = malloc( nonzeros * sizeof( int ) );
+			values = malloc( nonzeros * sizeof( float ) );
+		}
+		if ( offsets != NULL && columns != NULL && values != NULL )
+		{
+			int k = 0;
+			for ( int i = 0; i < n; ++i )
+			{
+				offsets[i] = k;
+				for ( int j = 0; j < n; ++j )
+				{
+					float value = matrix[(size_t)i * n + j];
+					if ( value == 0.0f ) continue;
+					columns[k] = j;
+					values[k++] = value;
+				}
+			}
+			offsets[n] = k;
+			b3ExperimentSparseApplyContext sparse = { n, offsets, columns, values };
+			status = b3ExperimentSolveCG( n, b3ExperimentApplySparseMatrix, &sparse, rhs, solution,
+				inverseDiagonal, 16 * n, 2.0e-6, 2.0e-6, &linearStats );
+		}
+		else
+		{
+			status = b3ExperimentSolveCG( n, b3ExperimentApplyDenseMatrix, &context, rhs, solution,
+				inverseDiagonal, 16 * n, 2.0e-6, 2.0e-6, &linearStats );
+		}
+		free( offsets ); free( columns ); free( values );
 		free( inverseDiagonal );
 		if ( stats != NULL ) stats->totalCGIterations += linearStats.iterations;
 	}
