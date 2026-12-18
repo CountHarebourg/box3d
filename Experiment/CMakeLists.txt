@@ -122,8 +122,9 @@ set_target_properties(experiment_human PROPERTIES
 # Build it only in the CG configuration to avoid compiling/running an identical
 # test binary twice across the two backend build directories.
 if (BOX3D_EXPERIMENTAL_JOINT_BACKEND STREQUAL "CG")
-	add_executable(experiment_linear_solver_checks linear_solver_checks.c linear_solver.c)
+	add_executable(experiment_linear_solver_checks linear_solver_checks.c)
 	target_include_directories(experiment_linear_solver_checks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_link_libraries(experiment_linear_solver_checks PRIVATE box3d_experiment)
 	if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
 		target_link_libraries(experiment_linear_solver_checks PRIVATE m)
 	endif()
