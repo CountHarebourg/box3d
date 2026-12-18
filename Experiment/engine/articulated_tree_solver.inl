@@ -275,7 +275,7 @@ static void b3ExperimentApplyDense( const float* x, float* y, void* userContext 
 	}
 }
 
-static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows, bool useBias,
+static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b3ExperimentTreeRow* rows, bool useBias,
 	float* solution, b3ExperimentLinearStats* outputStats, b3ExperimentLinearStatus* outputStatus,
 	bool* residualRejected )
 {
@@ -373,9 +373,9 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 
 		float lowerC = limitRow->twistAngle - joint->lowerAngle;
 		float upperC = joint->upperAngle - limitRow->twistAngle;
-		float lowerBias = lowerC > 0.0f ? lowerC * ( 1.0f / context->h ) :
+		float lowerBias = lowerC > 0.0f ? lowerC * context->inv_h :
 			( useBias ? softness.biasRate * lowerC : 0.0f );
-		float upperBias = upperC > 0.0f ? upperC * ( 1.0f / context->h ) :
+		float upperBias = upperC > 0.0f ? upperC * context->inv_h :
 			( useBias ? softness.biasRate * upperC : 0.0f );
 		rhs[limitRow->lowerOffset] = -limitRow->twistSpeed - lowerBias;
 		rhs[limitRow->upperOffset] = limitRow->twistSpeed - upperBias;
@@ -842,7 +842,7 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	b3ExperimentLinearStats linearStats = { 0 };
 	b3ExperimentLinearStatus linearStatus = b3_experimentLinearInvalidInput;
 	bool residualRejected = false;
-	bool linearSolved = b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution, &linearStats,
+	bool linearSolved = b3ExperimentSolveTreeSystem( context, rowCount, rows, useBias, solution, &linearStats,
 		&linearStatus, &residualRejected );
 	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
 	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
