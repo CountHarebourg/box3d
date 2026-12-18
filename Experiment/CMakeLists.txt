@@ -9,6 +9,10 @@ set(BOX3D_SAMPLES OFF CACHE BOOL "" FORCE)
 set(BOX3D_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(BOX3D_UNIT_TESTS OFF CACHE BOOL "" FORCE)
 set(BOX3D_DOCS OFF CACHE BOOL "" FORCE)
+# The native top-level build defaults heavy validation ON. Since Box3D is
+# nested here, its PROJECT_IS_TOP_LEVEL option block is skipped unless we set
+# this explicitly. Keep the candidate engine build comparable to native.
+set(BOX3D_VALIDATE ON CACHE BOOL "Enable heavy validation" FORCE)
 add_subdirectory(.. box3d)
 set_target_properties(box3d PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
@@ -52,6 +56,15 @@ elseif (EMSCRIPTEN)
 	set(BOX3D_EXPERIMENT_SIMD_OPTIONS -msimd128 -msse2)
 endif()
 target_compile_definitions(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_DEFINITIONS})
+if (BOX3D_VALIDATE)
+	target_compile_definitions(box3d_experiment PRIVATE BOX3D_VALIDATE)
+endif()
+foreach(feature BOX3D_EXPERIMENTAL_AXIAL_STACKS BOX3D_EXPERIMENTAL_SUPPORT_CHAINS
+		BOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS BOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS)
+	if (${feature})
+		target_compile_definitions(box3d_experiment PRIVATE ${feature})
+	endif()
+endforeach()
 target_compile_options(box3d_experiment PRIVATE ${BOX3D_EXPERIMENT_SIMD_OPTIONS})
 if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 	if (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
