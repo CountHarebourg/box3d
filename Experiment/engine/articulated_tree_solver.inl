@@ -328,11 +328,30 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 	float inverseDiagonal[b3ExperimentTreeMaxDofs];
 	memset( matrix, 0, (size_t)dimension * dimension * sizeof( float ) );
 
+	// Precompute endpoint adjacency once. Only constraints sharing a dynamic
+	// body can contribute to the Delassus matrix.
+	unsigned char shared[b3ExperimentTreeMaxJoints][b3ExperimentTreeMaxJoints] = { { 0 } };
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		for ( int j = 0; j < rowCount; ++j )
+		{
+			for ( int a = 0; a < 2; ++a )
+			{
+				for ( int b = 0; b < 2; ++b )
+				{
+					if ( rows[i].index[a] != B3_NULL_INDEX && rows[i].index[a] == rows[j].index[b] )
+						shared[i][j] |= (unsigned char)( 1u << ( 2 * a + b ) );
+				}
+			}
+		}
+	}
+
 	// Assemble the bilateral anchor and collinearity block.
 	for ( int i = 0; i < rowCount; ++i )
 	{
 		for ( int j = 0; j < rowCount; ++j )
 		{
+			if ( shared[i][j] == 0 ) continue;
 			for ( int endpointI = 0; endpointI < 2; ++endpointI )
 			{
 				for ( int endpointJ = 0; endpointJ < 2; ++endpointJ )
@@ -405,6 +424,7 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 				if ( bodyIdL != bodyIdB || limitRow->index[endpointL] == B3_NULL_INDEX ) continue;
 				for ( int j = 0; j < rowCount; ++j )
 				{
+					if ( shared[i][j] == 0 ) continue;
 					for ( int endpointJ = 0; endpointJ < 2; ++endpointJ )
 					{
 						int bodyIdJ = endpointJ == 0 ? rows[j].sim->bodyIdA : rows[j].sim->bodyIdB;
