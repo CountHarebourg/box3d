@@ -375,6 +375,238 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	return b3_experimentLinearConverged;
 }
 
+
+typedef struct b3ExperimentDenseApplyContext
+{
+	int n;
+	const float* matrix;
+} b3ExperimentDenseApplyContext;
+
+static void b3ExperimentApplyDenseMatrix( const float* x, float* y, void* context )
+{
+	const b3ExperimentDenseApplyContext* op = context;
+	for ( int i = 0; i < op->n; ++i )
+	{
+		double sum = 0.0;
+		for ( int j = 0; j < op->n; ++j )
+			sum += (double)op->matrix[(size_t)i * op->n + j] * x[j];
+		y[i] = (float)sum;
+	}
+}
+
+static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float* matrix,
+	const float* rhs, float* solution, b3ExperimentLinearBackend backend,
+	b3ExperimentBoundedStats* stats )
+{
+	b3ExperimentLinearStats linearStats = { 0 };
+	b3ExperimentLinearStatus status;
+	if ( backend == b3_experimentBackendLDLT )
+	{
+		status = b3ExperimentSolveLDLT( n, matrix, rhs, solution, 1.0e-12, &linearStats );
+		if ( stats != NULL ) stats->totalLDLTFactorizationSteps += linearStats.factorizationSteps;
+	}
+	else
+	{
+		float* inverseDiagonal = malloc( (size_t)n * sizeof( float ) );
+		if ( inverseDiagonal == NULL ) return b3_experimentLinearOutOfMemory;
+		for ( int i = 0; i < n; ++i )
+		{
+			float diagonal = matrix[(size_t)i * n + i];
+			if ( !b3ExperimentFinite( diagonal ) || diagonal <= 0.0f )
+			{
+				free( inverseDiagonal );
+				return b3_experimentLinearInvalidInput;
+			}
+			inverseDiagonal[i] = 1.0f / diagonal;
+		}
+		b3ExperimentDenseApplyContext context = { n, matrix };
+		status = b3ExperimentSolveCG( n, b3ExperimentApplyDenseMatrix, &context, rhs, solution,
+			inverseDiagonal, 8 * n, 1.0e-7, 1.0e-9, &linearStats );
+		free( inverseDiagonal );
+		if ( stats != NULL ) stats->totalCGIterations += linearStats.iterations;
+	}
+	if ( stats != NULL )
+	{
+		++stats->linearSolveCount;
+		if ( b3ExperimentFinite( linearStats.relativeResidual ) &&
+			 linearStats.relativeResidual > stats->maximumLinearResidual )
+			stats->maximumLinearResidual = linearStats.relativeResidual;
+	}
+	return status;
+}
+
+b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
+	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
+	int maxActiveSetIterations, b3ExperimentBoundedStats* stats )
+{
+	if ( stats != NULL ) memset( stats, 0, sizeof( *stats ) );
+	if ( n <= 0 || bilateralCount < 0 || bilateralCount > n || matrix == NULL ||
+		 b == NULL || x == NULL || maxActiveSetIterations <= 0 ||
+		 ( backend != b3_experimentBackendCG && backend != b3_experimentBackendLDLT ) ||
+		 (size_t)n > SIZE_MAX / (size_t)n ||
+		 (size_t)n * (size_t)n > SIZE_MAX / sizeof( float ) )
+		return b3_experimentLinearInvalidInput;
+
+	size_t matrixCount = (size_t)n * n;
+	float* reducedMatrix = malloc( matrixCount * sizeof( float ) );
+	float* reducedRhs = malloc( (size_t)n * sizeof( float ) );
+	float* reducedSolution = malloc( (size_t)n * sizeof( float ) );
+	float* candidate = malloc( (size_t)n * sizeof( float ) );
+	float* gradient = malloc( (size_t)n * sizeof( float ) );
+	int* freeIndices = malloc( (size_t)n * sizeof( int ) );
+	unsigned char* active = calloc( (size_t)n, sizeof( unsigned char ) );
+	if ( reducedMatrix == NULL || reducedRhs == NULL || reducedSolution == NULL ||
+		 candidate == NULL || gradient == NULL || freeIndices == NULL || active == NULL )
+	{
+		free( reducedMatrix ); free( reducedRhs ); free( reducedSolution );
+		free( candidate ); free( gradient ); free( freeIndices ); free( active );
+		return b3_experimentLinearOutOfMemory;
+	}
+
+	double matrixScale = 0.0, rhsNormSquared = 0.0;
+	for ( int i = 0; i < n; ++i )
+	{
+		x[i] = 0.0f;
+		if ( !b3ExperimentFinite( b[i] ) ) goto invalid_input;
+		rhsNormSquared += (double)b[i] * b[i];
+		for ( int j = 0; j < n; ++j )
+		{
+			double aij = matrix[(size_t)i * n + j];
+			double aji = matrix[(size_t)j * n + i];
+			if ( !b3ExperimentFinite( aij ) ||
+				 fabs( aij - aji ) > 1.0e-5 * fmax( 1.0, fmax( fabs( aij ), fabs( aji ) ) ) )
+				goto invalid_input;
+			matrixScale = fmax( matrixScale, fabs( aij ) );
+		}
+	}
+	if ( matrixScale <= DBL_MIN ) goto invalid_input;
+	for ( int i = 0; i < n; ++i )
+	{
+		if ( matrix[(size_t)i * n + i] <= 0.0f ) goto invalid_input;
+	}
+	double rhsNorm = sqrt( rhsNormSquared );
+	double kktTolerance = 2.0e-6 * fmax( 1.0, rhsNorm );
+	int result = b3_experimentLinearMaxIterations;
+
+	// Primal active-set method. Start with all unilateral variables fixed at
+	// zero; solve the bilateral subsystem, release violated bounds, and use a
+	// feasible line search whenever a free unilateral variable wants to go
+	// negative. This avoids the cycling common to naive clamp-and-resolve.
+	for ( int iteration = 0; iteration < maxActiveSetIterations; ++iteration )
+	{
+		int freeCount = 0;
+		for ( int i = 0; i < n; ++i )
+			if ( !active[i] ) freeIndices[freeCount++] = i;
+
+		if ( freeCount > 0 )
+		{
+			for ( int i = 0; i < freeCount; ++i )
+			{
+				int sourceI = freeIndices[i];
+				reducedRhs[i] = b[sourceI];
+				reducedSolution[i] = x[sourceI];
+				for ( int j = 0; j < freeCount; ++j )
+					reducedMatrix[(size_t)i * freeCount + j] =
+						matrix[(size_t)sourceI * n + freeIndices[j]];
+			}
+			b3ExperimentLinearStatus solveStatus = b3ExperimentSolveReducedSPD(
+				freeCount, reducedMatrix, reducedRhs, reducedSolution, backend, stats );
+			if ( solveStatus != b3_experimentLinearConverged )
+			{
+				result = solveStatus;
+				goto cleanup;
+			}
+			for ( int i = 0; i < freeCount; ++i ) candidate[freeIndices[i]] = reducedSolution[i];
+		}
+
+		// Move toward the equality-constrained minimizer only as far as the
+		// first unilateral bound permits. The hit variable joins the active set.
+		double alpha = 1.0;
+		int blockingIndex = -1;
+		for ( int i = bilateralCount; i < n; ++i )
+		{
+			if ( active[i] || candidate[i] >= 0.0f ) continue;
+			double denominator = (double)x[i] - candidate[i];
+			double step = denominator > 0.0 ? (double)x[i] / denominator : 0.0;
+			if ( step < alpha )
+			{
+				alpha = fmax( 0.0, step );
+				blockingIndex = i;
+			}
+		}
+		if ( blockingIndex >= 0 )
+		{
+			for ( int i = 0; i < freeCount; ++i )
+			{
+				int index = freeIndices[i];
+				x[index] = (float)( (double)x[index] + alpha * ( candidate[index] - x[index] ) );
+			}
+			x[blockingIndex] = 0.0f;
+			active[blockingIndex] = 1;
+			if ( stats != NULL ) stats->activeSetIterations = iteration + 1;
+			continue;
+		}
+
+		for ( int i = 0; i < freeCount; ++i ) x[freeIndices[i]] = candidate[freeIndices[i]];
+		for ( int i = 0; i < n; ++i )
+		{
+			double value = -b[i];
+			for ( int j = 0; j < n; ++j ) value += (double)matrix[(size_t)i * n + j] * x[j];
+			gradient[i] = (float)value;
+			if ( !b3ExperimentFinite( value ) ) goto invalid_input;
+		}
+
+		int releaseIndex = -1;
+		double worstDualViolation = -kktTolerance;
+		for ( int i = bilateralCount; i < n; ++i )
+		{
+			if ( active[i] && gradient[i] < worstDualViolation )
+			{
+				worstDualViolation = gradient[i];
+				releaseIndex = i;
+			}
+		}
+		if ( releaseIndex >= 0 )
+		{
+			active[releaseIndex] = 0;
+			if ( stats != NULL ) stats->activeSetIterations = iteration + 1;
+			continue;
+		}
+
+		double maxViolation = 0.0;
+		for ( int i = 0; i < n; ++i )
+		{
+			double violation = fabs( gradient[i] );
+			if ( i >= bilateralCount )
+			{
+				if ( active[i] ) violation = fmax( 0.0, -gradient[i] );
+				else violation = fmax( violation, fmax( 0.0, -x[i] ) );
+			}
+			maxViolation = fmax( maxViolation, violation );
+		}
+		if ( stats != NULL )
+		{
+			stats->activeSetIterations = iteration + 1;
+			stats->maximumKKTViolation = maxViolation;
+		}
+		if ( maxViolation <= kktTolerance )
+		{
+			result = b3_experimentLinearConverged;
+			goto cleanup;
+		}
+	}
+
+	result = b3_experimentLinearMaxIterations;
+	goto cleanup;
+
+invalid_input:
+	result = b3_experimentLinearInvalidInput;
+cleanup:
+	free( reducedMatrix ); free( reducedRhs ); free( reducedSolution );
+	free( candidate ); free( gradient ); free( freeIndices ); free( active );
+	return (b3ExperimentLinearStatus)result;
+}
+
 double b3ExperimentDenseRelativeResidual( int n, const float* matrix, const float* b, const float* x )
 {
 	if ( n <= 0 || matrix == NULL || b == NULL || x == NULL )
