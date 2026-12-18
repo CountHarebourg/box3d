@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix10
+echo Runner version: 2026-12-18-fix11
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -101,20 +101,48 @@ if not exist "!NATIVE_EXE!" (
 >> "%LOG%" echo Native benchmark: !NATIVE_EXE!
 
 echo [3/7] Configure and build CG...
+set "BACKEND_BUILD_FAILED=0"
 set "STAGE=Configure CG"
 cmake -S "%EXP%" -B "%BUILD%\cg" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
-set "STAGE=Build CG"
-cmake --build "%BUILD%\cg" --config Release --parallel >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
+if errorlevel 1 (
+  set "BACKEND_BUILD_FAILED=1"
+  set "FAILED=1"
+  echo ERROR during: Configure CG
+  >> "%LOG%" echo ERROR: Configure CG failed.
+) else (
+  set "STAGE=Build CG"
+  cmake --build "%BUILD%\cg" --config Release --parallel >> "%LOG%" 2>&1
+  if errorlevel 1 (
+    set "BACKEND_BUILD_FAILED=1"
+    set "FAILED=1"
+    echo ERROR during: Build CG
+    >> "%LOG%" echo ERROR: Build CG failed.
+  )
+)
 
 echo [4/7] Configure and build LDLT...
 set "STAGE=Configure LDLT"
 cmake -S "%EXP%" -B "%BUILD%\ldlt" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
-set "STAGE=Build LDLT"
-cmake --build "%BUILD%\ldlt" --config Release --parallel >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
+if errorlevel 1 (
+  set "BACKEND_BUILD_FAILED=1"
+  set "FAILED=1"
+  echo ERROR during: Configure LDLT
+  >> "%LOG%" echo ERROR: Configure LDLT failed.
+) else (
+  set "STAGE=Build LDLT"
+  cmake --build "%BUILD%\ldlt" --config Release --parallel >> "%LOG%" 2>&1
+  if errorlevel 1 (
+    set "BACKEND_BUILD_FAILED=1"
+    set "FAILED=1"
+    echo ERROR during: Build LDLT
+    >> "%LOG%" echo ERROR: Build LDLT failed.
+  )
+)
+if "!BACKEND_BUILD_FAILED!"=="1" (
+  set "STAGE=Experimental backend builds"
+  echo ERROR: One or more backend builds failed. Both build logs are retained; tests are skipped.
+  goto :package
+)
 
 rem Multi-config Visual Studio generators place Release executables in bin\Release.
 rem Do not recursively search: CMake's ZERO_CHECK target also contains stale
