@@ -296,8 +296,10 @@ int main( int argc, char** argv )
         "\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,\"no_ccd\":%d,"
         "\"peak_stretch\":%.9g,\"rms_stretch\":%.9g,\"final_stretch\":%.9g,\"late_stretch\":%.9g,\"peak_spherical\":%.9g,\"peak_revolute\":%.9g,\"peak_frame\":%d,\"peak_cone_violation_rad\":%.9g,\"peak_twist_violation_rad\":%.9g,\"peak_hinge_misalignment_rad\":%.9g,"
         "\"peak_speed\":%.9g,\"peak_energy\":%.9g,\"final_energy\":%.9g,\"momentum_error\":%.9g,\"escaped_body_frames\":%d,\"wall_crossed_body_frames\":%d,"
+        "\"solver_gather_clock_us\":%.9g,\"solver_system_clock_us\":%.9g,\"solver_backend_clock_us\":%.9g,\"solver_commit_clock_us\":%.9g,"
         "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",backend,solverStats.attemptedIslands,solverStats.eligibleIslands,solverStats.solvedIslands,
         solverStats.fallbackIslands,solverStats.gatherFallbackIslands,solverStats.linearSolveFallbackIslands,solverStats.linearMaxIterationFallbackIslands,solverStats.linearBreakdownFallbackIslands,solverStats.linearResidualFallbackIslands,solverStats.linearInvalidFallbackIslands,solverStats.commitFallbackIslands,solverStats.totalIterations,solverStats.totalFactorizationSteps,solverStats.boundedSolveCount,solverStats.totalActiveSetIterations,solverStats.boundedLinearMaxIterationCount,solverStats.maximumInnerLinearResidual,solverStats.maximumFailedInnerLinearResidual,solverStats.maximumRelativeResidual,solverStats.maximumKKTViolation,scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),int(noCCD),peak,
         std::sqrt(sumSq/std::max<size_t>(1,samples)),final,late,peakSpherical,peakRevolute,peakFrame,peakConeViolation,peakTwistViolation,peakHingeMisalignment,peakSpeed,peakEnergy,energy,momentumError,escaped,wallCrossed,
+        solverStats.gatherMicroseconds,solverStats.systemMicroseconds,solverStats.backendMicroseconds,solverStats.commitMicroseconds,
         medianTime,total/times.size(),times[(times.size()-1)*95/100]);
 }
