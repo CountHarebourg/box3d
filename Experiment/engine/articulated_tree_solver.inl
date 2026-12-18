@@ -513,6 +513,8 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	return true;
 }
 
+// Keep fallback categories separate: convergence, residual rejection, and
+// transactional commit failures require different corrective actions.
 static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island* island, bool useBias )
 {
 	++b3ExperimentTreeStats.attemptedIslands;
