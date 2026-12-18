@@ -204,7 +204,9 @@ int main( int argc, char** argv )
         else return 2;
     }
     if ( substeps<1 || scene<0 || ratio<0 || copies<1 || workers<1 || steps<1 || speed<1 || (!ratio && scene!=2) || (soft && scene==2) ) return 2;
+#if !defined(BOX3D_EXPERIMENT_NATIVE_REFERENCE)
     b3ExperimentResetArticulatedStats();
+#endif
     Trial trial(scene,ratio,copies,workers,float(speed),soft,noCCD);
     double peak=0, sumSq=0, final=0, late=0, peakSpeed=0, energy=0, peakEnergy=0, momentumError=0;
     double peakSpherical=0,peakRevolute=0,peakConeViolation=0,peakTwistViolation=0,peakHingeMisalignment=0;
@@ -279,11 +281,16 @@ int main( int argc, char** argv )
     double medianTime = times[middle];
     if ( times.size() % 2 == 0 )
         medianTime = 0.5 * ( times[middle - 1] + times[middle] );
+#if defined(BOX3D_EXPERIMENT_NATIVE_REFERENCE)
+    b3ExperimentArticulatedStats solverStats = {};
+    const char* backend = "NATIVE";
+#else
     auto solverStats = b3ExperimentGetArticulatedStats();
 #if defined(BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
     const char* backend = "CG";
 #else
     const char* backend = "LDLT";
+#endif
 #endif
     std::printf("{\"backend\":\"%s\",\"solver_attempted_islands\":%llu,\"solver_eligible_islands\":%llu,\"solver_solved_islands\":%llu,\"solver_fallback_islands\":%llu,\"solver_gather_fallback_islands\":%llu,\"solver_linear_solve_fallback_islands\":%llu,\"solver_linear_max_iteration_fallback_islands\":%llu,\"solver_linear_breakdown_fallback_islands\":%llu,\"solver_linear_residual_fallback_islands\":%llu,\"solver_linear_invalid_fallback_islands\":%llu,\"solver_commit_fallback_islands\":%llu,\"solver_total_iterations\":%llu,\"solver_total_factorization_steps\":%llu,\"solver_max_relative_residual\":%.9g,"
         "\"scene\":%d,\"ratio\":%d,\"copies\":%d,\"workers\":%d,\"steps\":%d,\"speed\":%d,\"soft\":%d,\"substeps\":%d,\"timing_only\":%d,\"no_ccd\":%d,"
