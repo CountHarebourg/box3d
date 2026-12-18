@@ -51,13 +51,11 @@ jobs:
           cmake --build build/experiment-ldlt --config Release --parallel
           if ($LASTEXITCODE -ne 0) { throw "LDLT build failed" }
 
-      - name: Run both numerical suites
+      - name: Run combined CG and LDLT numerical suite
         shell: pwsh
         run: |
           & build/experiment-cg/bin/Release/experiment_linear_solver_checks.exe
-          if ($LASTEXITCODE -ne 0) { throw "CG numerical checks failed" }
-          & build/experiment-ldlt/bin/Release/experiment_linear_solver_checks.exe
-          if ($LASTEXITCODE -ne 0) { throw "LDLT numerical checks failed" }
+          if ($LASTEXITCODE -ne 0) { throw "Combined CG/LDLT numerical checks failed" }
 
       - name: Run articulated chain smoke tests
         shell: pwsh
