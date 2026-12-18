@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix17
+echo Runner version: 2026-12-18-fix18
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "COMMON_FLAGS=-DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_SANITIZE=OFF -DBOX3D_PROFILE=OFF -DBOX3D_DOUBLE_PRECISION=OFF -DBOX3D_DISABLE_SIMD=OFF -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=OFF -DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=OFF -DBOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS=OFF -DBOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS=OFF -DBUILD_SHARED_LIBS=OFF"
@@ -85,23 +85,10 @@ if not exist "%REPO%\CMakeLists.txt" (
 
 if not exist "%BUILD%" mkdir "%BUILD%"
 
-echo [1/7] Configure native baseline...
-set "STAGE=Configure native baseline"
-cmake -S "%REPO%" -B "%BUILD%\native" %COMMON_FLAGS% -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
-echo [2/7] Build native baseline...
-set "STAGE=Build native baseline"
-cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --parallel >> "%LOG%" 2>&1
-if errorlevel 1 goto :failed
-
-set "NATIVE_EXE=%BUILD%\native\bin\Release\ragdoll_stability.exe"
-if not exist "!NATIVE_EXE!" set "NATIVE_EXE=%BUILD%\native\bin\ragdoll_stability.exe"
-if not exist "!NATIVE_EXE!" (
-  set "STAGE=Locate native benchmark executable"
-  echo ERROR: Native benchmark executable missing: !NATIVE_EXE!
-  goto :failed
-)
->> "%LOG%" echo Native benchmark: !NATIVE_EXE!
+echo [1/7] Prepare matched native reference...
+set "STAGE=Prepare matched native reference"
+rem The CG configuration builds the identical benchmark against production Box3D.
+echo [2/7] Native reference will be built with CG configuration...
 
 echo [3/7] Configure and build CG...
 set "BACKEND_BUILD_FAILED=0"
@@ -150,6 +137,13 @@ if "!BACKEND_BUILD_FAILED!"=="1" (
 rem Multi-config Visual Studio generators place Release executables in bin\Release.
 rem Do not recursively search: CMake's ZERO_CHECK target also contains stale
 rem files with the same executable names and must never be launched.
+set "NATIVE_EXE=%BUILD%\cg\bin\Release\experiment_ragdoll_stability_native.exe"
+if not exist "!NATIVE_EXE!" set "NATIVE_EXE=%BUILD%\cg\bin\experiment_ragdoll_stability_native.exe"
+if not exist "!NATIVE_EXE!" (
+  set "STAGE=Locate matched native benchmark"
+  goto :failed
+)
+>> "%LOG%" echo Native benchmark: !NATIVE_EXE!
 set "CG_EXE=%BUILD%\cg\bin\Release\experiment_ragdoll_stability.exe"
 if not exist "!CG_EXE!" set "CG_EXE=%BUILD%\cg\bin\experiment_ragdoll_stability.exe"
 set "LDLT_EXE=%BUILD%\ldlt\bin\Release\experiment_ragdoll_stability.exe"
