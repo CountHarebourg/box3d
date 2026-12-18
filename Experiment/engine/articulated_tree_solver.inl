@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if !defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG ) && !defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_LDLT )
 #error Select an experimental articulated backend (CG or LDLT).
@@ -27,6 +28,13 @@ enum
 };
 
 static b3ExperimentArticulatedStats b3ExperimentTreeStats;
+
+static double b3ExperimentElapsedMicroseconds( clock_t start )
+{
+	clock_t end = clock();
+	return start == (clock_t)-1 || end == (clock_t)-1 || end < start ? 0.0 :
+		1.0e6 * ( (double)end - (double)start ) / CLOCKS_PER_SEC;
+}
 
 void b3ExperimentResetArticulatedStats( void )
 {
@@ -614,6 +622,7 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		for ( int i = 0; i < dimension; ++i ) inverseDiagonal[i] = 1.0f / matrix[(size_t)i * dimension + i];
 	}
 	double actualResidual = 0.0;
+	clock_t backendStart = clock();
 	if ( limitCount > 0 )
 	{
 		b3ExperimentBoundedStats boundedStats = { 0 };
@@ -670,6 +679,7 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
 #endif
 	}
+	b3ExperimentTreeStats.backendMicroseconds += b3ExperimentElapsedMicroseconds( backendStart );
 	for ( int i = 0; i < dimension; ++i ) solution[i] *= scales[i];
 	if ( outputStats != NULL ) *outputStats = stats;
 	if ( outputStatus != NULL ) *outputStatus = status;
@@ -896,7 +906,10 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	b3ExperimentTreeRow rows[b3ExperimentTreeMaxJoints];
 	float solution[b3ExperimentTreeMaxDofs];
 	int rowCount = 0;
-	if ( !b3ExperimentGatherTree( context, island, rows, &rowCount, useBias ) )
+	clock_t phaseStart = clock();
+	bool gathered = b3ExperimentGatherTree( context, island, rows, &rowCount, useBias );
+	b3ExperimentTreeStats.gatherMicroseconds += b3ExperimentElapsedMicroseconds( phaseStart );
+	if ( !gathered )
 	{
 		++b3ExperimentTreeStats.gatherFallbackIslands;
 		++b3ExperimentTreeStats.fallbackIslands;
@@ -906,8 +919,10 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	b3ExperimentLinearStats linearStats = { 0 };
 	b3ExperimentLinearStatus linearStatus = b3_experimentLinearInvalidInput;
 	bool residualRejected = false;
+	phaseStart = clock();
 	bool linearSolved = b3ExperimentSolveTreeSystem( context, rowCount, rows, useBias, solution, &linearStats,
 		&linearStatus, &residualRejected );
+	b3ExperimentTreeStats.systemMicroseconds += b3ExperimentElapsedMicroseconds( phaseStart );
 	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
 	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
 	b3ExperimentTreeStats.totalActiveSetIterations += (unsigned long long)linearStats.activeSetIterations;
@@ -950,7 +965,10 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 		return;
 	}
 
-	if ( !b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution ) )
+	phaseStart = clock();
+	bool committed = b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution );
+	b3ExperimentTreeStats.commitMicroseconds += b3ExperimentElapsedMicroseconds( phaseStart );
+	if ( !committed )
 	{
 		++b3ExperimentTreeStats.commitFallbackIslands;
 		++b3ExperimentTreeStats.fallbackIslands;
