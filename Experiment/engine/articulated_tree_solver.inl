@@ -380,13 +380,14 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 					{
 						b3Vec3 lj = linearJacobian[j][endpointJ][column];
 						b3Vec3 aj = angularJacobian[j][endpointJ][column];
+						b3Vec3 weightedAngular = b3MulMV( rows[i].inverseInertia[endpointI], aj );
 						for ( int component = 0; component < rows[i].dofs; ++component )
 						{
 							b3Vec3 li = linearJacobian[i][endpointI][component];
 							b3Vec3 ai = angularJacobian[i][endpointI][component];
 							matrix[(size_t)( rows[i].offset + component ) * dimension + rows[j].offset + column] +=
-								sign * b3ExperimentJacobianResponse( li, ai, lj, aj,
-									rows[i].inverseMass[endpointI], rows[i].inverseInertia[endpointI] );
+								sign * ( rows[i].inverseMass[endpointI] * b3Dot( li, lj ) +
+									b3Dot( ai, weightedAngular ) );
 						}
 					}
 				}
