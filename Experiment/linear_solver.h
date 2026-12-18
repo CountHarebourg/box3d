@@ -33,6 +33,8 @@ typedef struct b3ExperimentBoundedStats
 	int totalLDLTFactorizationSteps;
 	double maximumLinearResidual;
 	double maximumKKTViolation;
+	int linearMaxIterationCount;
+	double maximumFailedLinearResidual;
 } b3ExperimentBoundedStats;
 
 typedef struct b3ExperimentLinearStats
@@ -42,6 +44,7 @@ typedef struct b3ExperimentLinearStats
 	int activeSetIterations;
 	int boundedSolveCount;
 	double maximumKKTViolation;
+	double maximumInnerLinearResidual;
 	double initialResidual;
 	double finalResidual;
 	double relativeResidual; // final residual / max(||b||, 1).
