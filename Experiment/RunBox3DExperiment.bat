@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix16
+echo Runner version: 2026-12-18-fix17
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "COMMON_FLAGS=-DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_SANITIZE=OFF -DBOX3D_PROFILE=OFF -DBOX3D_DOUBLE_PRECISION=OFF -DBOX3D_DISABLE_SIMD=OFF -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=OFF -DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=OFF -DBOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS=OFF -DBOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS=OFF -DBUILD_SHARED_LIBS=OFF"
@@ -17,7 +17,8 @@ set "LOG=%OUT%\run.log"
 set "FAILED=0"
 set "STAGE=Starting"
 rem Set to 1 here to run the longer full differential suite on every launch.
-set "BOX3D_FULL_SUITE=0"
+if not defined BOX3D_FULL_SUITE set "BOX3D_FULL_SUITE=0"
+if /i "%~1"=="--full" set "BOX3D_FULL_SUITE=1"
 rem Remove any previous archive now so an interrupted run cannot leave a stale ZIP.
 if exist "%ZIP%" del /f /q "%ZIP%"
 
@@ -230,19 +231,19 @@ if errorlevel 1 goto :failed
 if "%BOX3D_FULL_SUITE%"=="1" (
   echo [7/7] Running full paired suite. This can take a while...
   set "STAGE=Full CG versus native comparison"
-  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --expect-backend CG --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
+  python "%EXP%\compare_ragdoll_stability.py" "!NATIVE_EXE!" "!CG_EXE!" --expect-backend CG --repeats 6 --output "%OUT%\comparison_cg.json" >> "%OUT%\comparison_cg.txt" 2>&1
   if errorlevel 1 (
     set "FAILED=1"
     >> "%LOG%" echo WARNING: CG full comparison reported regressions. See comparison_cg.txt and comparison_cg.json.
   )
   set "STAGE=Full LDLT versus native comparison"
-  python "%EXP%compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --expect-backend LDLT --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
+  python "%EXP%\compare_ragdoll_stability.py" "!NATIVE_EXE!" "!LDLT_EXE!" --expect-backend LDLT --repeats 6 --output "%OUT%\comparison_ldlt.json" >> "%OUT%\comparison_ldlt.txt" 2>&1
   if errorlevel 1 (
     set "FAILED=1"
     >> "%LOG%" echo WARNING: LDLT full comparison reported regressions. See comparison_ldlt.txt and comparison_ldlt.json.
   )
 ) else (
-  >> "%LOG%" echo Full differential suite skipped for fast default run. Set BOX3D_FULL_SUITE=1 in the BAT to enable it.
+  >> "%LOG%" echo Full differential suite skipped for fast default run. Run with --full or set BOX3D_FULL_SUITE=1 to enable it.
 )
 
 goto :package
@@ -293,7 +294,7 @@ echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
 echo Build cache is retained under Experiment\_build for faster reruns.
-echo Fast mode runs matched chain smoke tests; full differential timing is opt-in in this BAT.
+echo Fast mode runs matched chain smoke tests; full differential timing is opt-in with --full.
 echo.
 pause
 exit /b %FAILED%
