@@ -27,14 +27,6 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Configure and build native reference
-        shell: pwsh
-        run: |
-          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF
-          if ($LASTEXITCODE -ne 0) { throw "Native configure failed" }
-          cmake --build build/native --config Release --target ragdoll_stability --parallel
-          if ($LASTEXITCODE -ne 0) { throw "Native build failed" }
-
       - name: Configure and build CG
         shell: pwsh
         run: |
@@ -61,8 +53,8 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          $nativeExe = "build/native/bin/Release/ragdoll_stability.exe"
-          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/native/bin/ragdoll_stability.exe" }
+          $nativeExe = "build/experiment-cg/bin/Release/experiment_ragdoll_stability_native.exe"
+          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/experiment-cg/bin/experiment_ragdoll_stability_native.exe" }
           if (-not (Test-Path $nativeExe)) { throw "Native ragdoll benchmark executable not found" }
           $configs = @(
             @{ copies = 1; workers = 1 },
@@ -163,8 +155,8 @@ jobs:
       - name: Differential physics test for branching revolute trees
         shell: pwsh
         run: |
-          $nativeExe = "build/native/bin/Release/ragdoll_stability.exe"
-          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/native/bin/ragdoll_stability.exe" }
+          $nativeExe = "build/experiment-cg/bin/Release/experiment_ragdoll_stability_native.exe"
+          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/experiment-cg/bin/experiment_ragdoll_stability_native.exe" }
           $raw = & $nativeExe 5 100 1 1 360 5
           if ($LASTEXITCODE -ne 0) { throw "Native branching revolute reference failed" }
           $baseline = $raw | ConvertFrom-Json
