@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix11
+echo Runner version: 2026-12-18-fix12
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -150,7 +150,6 @@ rem files with the same executable names and must never be launched.
 set "CG_EXE=%BUILD%\cg\bin\Release\experiment_ragdoll_stability.exe"
 set "LDLT_EXE=%BUILD%\ldlt\bin\Release\experiment_ragdoll_stability.exe"
 set "CG_CHECK=%BUILD%\cg\bin\Release\experiment_linear_solver_checks.exe"
-set "LDLT_CHECK=%BUILD%\ldlt\bin\Release\experiment_linear_solver_checks.exe"
 if not exist "!CG_EXE!" (
   set "STAGE=Locate CG benchmark"
   echo ERROR: CG benchmark executable missing: !CG_EXE!
@@ -166,35 +165,17 @@ if not exist "!CG_CHECK!" (
   echo ERROR: CG numerical check executable missing: !CG_CHECK!
   goto :failed
 )
-if not exist "!LDLT_CHECK!" (
-  set "STAGE=Locate LDLT numerical checks"
-  echo ERROR: LDLT numerical check executable missing: !LDLT_CHECK!
-  goto :failed
-)
 >> "%LOG%" echo CG benchmark: !CG_EXE!
 >> "%LOG%" echo LDLT benchmark: !LDLT_EXE!
->> "%LOG%" echo CG numerical checks: !CG_CHECK!
->> "%LOG%" echo LDLT numerical checks: !LDLT_CHECK!
+>> "%LOG%" echo Standalone CG and LDLT checks: !CG_CHECK!
 
-echo [5/7] Run both numerical solver checks...
-set "SOLVER_CHECK_FAILED=0"
-set "STAGE=CG numerical checks"
-"!CG_CHECK!" > "%OUT%\cg_linear_checks.txt" 2>&1
+echo [5/7] Run standalone tests for BOTH CG and LDLT...
+set "STAGE=CG and LDLT linear solver checks"
+"!CG_CHECK!" > "%OUT%\linear_solver_checks.txt" 2>&1
 if errorlevel 1 (
-  set "SOLVER_CHECK_FAILED=1"
   set "FAILED=1"
-  >> "%LOG%" echo CG numerical checks failed. See cg_linear_checks.txt.
-)
-set "STAGE=LDLT numerical checks"
-"!LDLT_CHECK!" > "%OUT%\ldlt_linear_checks.txt" 2>&1
-if errorlevel 1 (
-  set "SOLVER_CHECK_FAILED=1"
-  set "FAILED=1"
-  >> "%LOG%" echo LDLT numerical checks failed. See ldlt_linear_checks.txt.
-)
-if "!SOLVER_CHECK_FAILED!"=="1" (
-  set "STAGE=Numerical solver acceptance checks"
-  echo ERROR: One or more numerical solver checks failed. Ragdoll runs are skipped.
+  >> "%LOG%" echo Standalone CG/LDLT numerical checks failed. See linear_solver_checks.txt.
+  echo ERROR: Standalone CG/LDLT numerical checks failed. Ragdoll runs are skipped.
   goto :package
 )
 
