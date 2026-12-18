@@ -257,7 +257,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	size_t count = (size_t)n * (size_t)n;
 	double* factor = malloc( count * sizeof( double ) );
 	double* diagonal = malloc( (size_t)n * sizeof( double ) );
-	double* rhs = malloc( (size_t)n * sizeof( double ) );
+	double* rhs = malloc( (size_t)n * 2 * sizeof( double ) );
 	if ( factor == NULL || diagonal == NULL || rhs == NULL )
 	{
 		free( factor );
@@ -308,13 +308,18 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 		}
 		diagonal[k] = d;
 
+		// Cache D[j]*L[k,j] once per pivot in contiguous scratch storage.
+		double* weighted = rhs + n;
+		for ( int j = 0; j < k; ++j )
+			weighted[j] = rowK[j] * diagonal[j];
+
 		for ( int i = k + 1; i < n; ++i )
 		{
 			double* rowI = factor + (size_t)i * n;
 			double value = rowI[k];
 			for ( int j = 0; j < k; ++j )
 			{
-				value -= rowI[j] * rowK[j] * diagonal[j];
+				value -= rowI[j] * weighted[j];
 			}
 			rowI[k] = value / d;
 		}
