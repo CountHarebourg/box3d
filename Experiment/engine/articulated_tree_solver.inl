@@ -630,6 +630,7 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		stats.boundedSolveCount = 1;
 		stats.maximumKKTViolation = boundedStats.maximumKKTViolation;
 		stats.maximumInnerLinearResidual = boundedStats.maximumLinearResidual;
+		stats.maximumFailedInnerLinearResidual = boundedStats.maximumFailedLinearResidual;
 		stats.boundedLinearMaxIterationCount = boundedStats.linearMaxIterationCount;
 		stats.finalResidual = boundedStats.maximumKKTViolation;
 		double rhsNormSquared = 0.0;
@@ -863,10 +864,9 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	if ( b3ExperimentIsFinite( linearStats.maximumInnerLinearResidual ) &&
 		 linearStats.maximumInnerLinearResidual > b3ExperimentTreeStats.maximumInnerLinearResidual )
 		b3ExperimentTreeStats.maximumInnerLinearResidual = linearStats.maximumInnerLinearResidual;
-	if ( b3ExperimentIsFinite( linearStats.maximumInnerLinearResidual ) &&
-		 linearStats.maximumInnerLinearResidual > b3ExperimentTreeStats.maximumFailedInnerLinearResidual &&
-		 linearStats.boundedLinearMaxIterationCount > 0 )
-		b3ExperimentTreeStats.maximumFailedInnerLinearResidual = linearStats.maximumInnerLinearResidual;
+	if ( b3ExperimentIsFinite( linearStats.maximumFailedInnerLinearResidual ) &&
+		 linearStats.maximumFailedInnerLinearResidual > b3ExperimentTreeStats.maximumFailedInnerLinearResidual )
+		b3ExperimentTreeStats.maximumFailedInnerLinearResidual = linearStats.maximumFailedInnerLinearResidual;
 	if ( b3ExperimentIsFinite( linearStats.maximumKKTViolation ) &&
 		 linearStats.maximumKKTViolation > b3ExperimentTreeStats.maximumKKTViolation )
 		b3ExperimentTreeStats.maximumKKTViolation = linearStats.maximumKKTViolation;
