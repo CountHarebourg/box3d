@@ -19,6 +19,22 @@ typedef enum b3ExperimentLinearStatus
 	b3_experimentLinearOutOfMemory,
 } b3ExperimentLinearStatus;
 
+typedef enum b3ExperimentLinearBackend
+{
+	b3_experimentBackendCG,
+	b3_experimentBackendLDLT,
+} b3ExperimentLinearBackend;
+
+typedef struct b3ExperimentBoundedStats
+{
+	int activeSetIterations;
+	int linearSolveCount;
+	int totalCGIterations;
+	int totalLDLTFactorizationSteps;
+	double maximumLinearResidual;
+	double maximumKKTViolation;
+} b3ExperimentBoundedStats;
+
 typedef struct b3ExperimentLinearStats
 {
 	int iterations; // CG iterations; zero for direct LDLT.
@@ -40,6 +56,14 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 // backend for small articulated islands, not the intended large-island path.
 b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, const float* b, float* x,
 	double pivotTolerance, b3ExperimentLinearStats* stats );
+
+// Solve the convex quadratic program min(0.5*x^T*A*x - b^T*x), with
+// x[0:bilateralCount] unrestricted and x[bilateralCount:n] constrained >= 0.
+// A must be symmetric positive definite. Uses a primal active-set method;
+// each reduced free-variable system is solved by the selected SPD backend.
+b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
+	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
+	int maxActiveSetIterations, b3ExperimentBoundedStats* stats );
 
 // Compute ||A*x-b||_2 / max(||b||_2, 1) for a dense row-major matrix.
 double b3ExperimentDenseRelativeResidual( int n, const float* matrix, const float* b, const float* x );
