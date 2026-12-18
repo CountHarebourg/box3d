@@ -23,7 +23,10 @@ typedef struct b3ExperimentArticulatedStats
 	unsigned long long totalFactorizationSteps;
 	unsigned long long totalActiveSetIterations;
 	unsigned long long boundedSolveCount;
+	unsigned long long boundedLinearMaxIterationCount;
 	double maximumRelativeResidual;
+	double maximumInnerLinearResidual;
+	double maximumFailedInnerLinearResidual;
 	double maximumKKTViolation;
 } b3ExperimentArticulatedStats;
 
