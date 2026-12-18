@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix18
+echo Runner version: 2026-12-18-fix19
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "COMMON_FLAGS=-DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_SANITIZE=OFF -DBOX3D_PROFILE=OFF -DBOX3D_DOUBLE_PRECISION=OFF -DBOX3D_DISABLE_SIMD=OFF -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=OFF -DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=OFF -DBOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS=OFF -DBOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS=OFF -DBUILD_SHARED_LIBS=OFF"
@@ -207,6 +207,32 @@ python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backen
 if errorlevel 1 goto :failed
 python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')=='LDLT', 'wrong backend'; assert d.get('solver_solved_islands',0)>0, 'adapter solved no islands'; assert d.get('solver_fallback_islands',0)==0, 'unexpected chain fallback'; assert d.get('solver_max_relative_residual',1)<=2e-4, 'residual exceeds acceptance limit'" "%OUT%\ldlt_revolute_chain.json" >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
+set "STAGE=native spherical_tree"
+"!NATIVE_EXE!" 4 100 1 1 360 18 > "%OUT%\native_spherical_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=cg spherical_tree"
+"!CG_EXE!" 4 100 1 1 360 18 > "%OUT%\cg_spherical_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2]; assert d.get('solver_solved_islands',0)>0; assert d.get('solver_fallback_islands',0)==0; assert d.get('solver_max_relative_residual',1)<=2e-4" "%OUT%\cg_spherical_tree.json" CG >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
+set "STAGE=ldlt spherical_tree"
+"!LDLT_EXE!" 4 100 1 1 360 18 > "%OUT%\ldlt_spherical_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2]; assert d.get('solver_solved_islands',0)>0; assert d.get('solver_fallback_islands',0)==0; assert d.get('solver_max_relative_residual',1)<=2e-4" "%OUT%\ldlt_spherical_tree.json" LDLT >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
+set "STAGE=native revolute_tree"
+"!NATIVE_EXE!" 5 100 1 1 360 18 > "%OUT%\native_revolute_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+set "STAGE=cg revolute_tree"
+"!CG_EXE!" 5 100 1 1 360 18 > "%OUT%\cg_revolute_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2]; assert d.get('solver_solved_islands',0)>0; assert d.get('solver_fallback_islands',0)==0; assert d.get('solver_max_relative_residual',1)<=2e-4" "%OUT%\cg_revolute_tree.json" CG >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
+set "STAGE=ldlt revolute_tree"
+"!LDLT_EXE!" 5 100 1 1 360 18 > "%OUT%\ldlt_revolute_tree.json" 2>> "%LOG%"
+if errorlevel 1 goto :failed
+python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('backend')==sys.argv[2]; assert d.get('solver_solved_islands',0)>0; assert d.get('solver_fallback_islands',0)==0; assert d.get('solver_max_relative_residual',1)<=2e-4" "%OUT%\ldlt_revolute_tree.json" LDLT >> "%LOG%" 2>&1
+if errorlevel 1 goto :failed
 set "STAGE=Native humanoid impact baseline"
 "!NATIVE_EXE!" 2 0 1 1 360 18 > "%OUT%\native_humanoid_impact.json" 2>> "%LOG%"
 if errorlevel 1 goto :failed
@@ -288,7 +314,7 @@ echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
 echo Build cache is retained under Experiment\_build for faster reruns.
-echo Fast mode runs matched chain smoke tests; full differential timing is opt-in with --full.
+echo Fast mode runs matched chain and branching tree smoke tests; full differential timing is opt-in with --full.
 echo.
 pause
 exit /b %FAILED%
