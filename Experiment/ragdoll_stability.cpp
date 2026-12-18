@@ -76,10 +76,23 @@ struct Trial
             sd.filter.maskBits = 0;
             b3Capsule capsule = { { 0, -.19f, 0 }, { 0, .19f, 0 }, .1f };
             int count = kind == 3 ? 2 : 9;
+            const bool branching = kind == 4 || kind == 5;
+            b3BodyId treeBodies[9] = {};
+            decltype(bd.position) treePositions[9] = {};
             for ( int i = 0; i < count; ++i )
             {
                 bd.position.y = 8 - .6f * ( i + ( kind == 3 ? 0 : 1 ) );
+                if ( branching && i > 0 )
+                {
+                    int p = ( i - 1 ) / 2;
+                    parent = treeBodies[p];
+                    bd.position = treePositions[p];
+                    bd.position.x += i % 2 ? -.35f : .35f;
+                    bd.position.y -= .6f;
+                }
                 auto body = b3CreateBody( world, &bd );
+                treeBodies[i] = body;
+                treePositions[i] = bd.position;
                 b3CreateCapsuleShape( body, &sd, &capsule );
                 SetMass( body, i == count - 1 ? float( ratio ) : 1.0f );
                 bodies.push_back( body );
@@ -89,9 +102,15 @@ struct Trial
                     {
                         d.bodyIdA = parent; d.bodyIdB = body;
                         d.localFrameA.p = { 0, -.3f, 0 }; d.localFrameB.p = { 0, .3f, 0 };
+                        if ( branching && i > 0 )
+                        {
+                            float dx = i % 2 ? -.175f : .175f;
+                            d.localFrameA.p.x = dx;
+                            d.localFrameB.p.x = -dx;
+                        }
                         if ( soft ) { d.constraintHertz = 5; d.constraintDampingRatio = .7f; }
                     };
-                    if ( kind == 1 )
+                    if ( kind == 1 || kind == 5 )
                     {
                         auto d = b3DefaultRevoluteJointDef(); setup( d.base );
                         d.enableLimit = true; d.lowerAngle = -.8f; d.upperAngle = .8f;
@@ -159,7 +178,8 @@ static double Kinetic( b3BodyId body )
 
 int main( int argc, char** argv )
 {
-    // scene: spherical chain, revolute chain, humanoid impact, free pair.
+    // scene: spherical chain, revolute chain, humanoid impact, free pair,
+    // spherical branching tree, revolute branching tree.
     // ratio: 0 means original humanoid masses, otherwise exact heavy:light.
     if ( argc < 7 || argc > 11 )
     {
@@ -171,7 +191,7 @@ int main( int argc, char** argv )
         char* end = nullptr; long x = std::strtol(p,&end,10);
         return end != p && *end == '\0' && x >= lo && x <= hi ? int(x) : -1;
     };
-    int scene=parse(argv[1],0,3), ratio=parse(argv[2],0,1000), copies=parse(argv[3],1,128);
+    int scene=parse(argv[1],0,5), ratio=parse(argv[2],0,1000), copies=parse(argv[3],1,128);
     int workers=parse(argv[4],1,16), steps=parse(argv[5],1,100000), speed=parse(argv[6],1,100);
     bool timing=false,soft=false,noCCD=false;
     int substeps=4;
