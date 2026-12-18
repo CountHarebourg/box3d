@@ -358,7 +358,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
 	b3ExperimentDenseOperator op = { dimension, matrix };
 	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, rhs, solution,
-		inverseDiagonal, 4 * dimension, 1.0e-5, 1.0e-7, &stats );
+		inverseDiagonal, 4 * dimension, 1.0e-4, 1.0e-7, &stats );
 #else
 	status = b3ExperimentSolveLDLT( dimension, matrix, rhs, solution, 1.0e-12, &stats );
 #endif
