@@ -6,9 +6,10 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix14
+echo Runner version: 2026-12-18-fix15
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
+set "COMMON_FLAGS=-DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_SANITIZE=OFF -DBOX3D_PROFILE=OFF -DBOX3D_DOUBLE_PRECISION=OFF -DBOX3D_DISABLE_SIMD=OFF -DBOX3D_EXPERIMENTAL_AXIAL_STACKS=OFF -DBOX3D_EXPERIMENTAL_SUPPORT_CHAINS=OFF -DBOX3D_EXPERIMENTAL_JOINT_ISLAND_CHAINS=OFF -DBOX3D_EXPERIMENTAL_STATIONARY_GYRO_CHAINS=OFF -DBUILD_SHARED_LIBS=OFF"
 set "OUT=%EXP%\Box3DExperimentResults"
 set "ZIP=%EXP%\Box3DExperimentResults.zip"
 set "PACKLOG=%EXP%\Box3DExperimentPackaging.log"
@@ -85,7 +86,7 @@ if not exist "%BUILD%" mkdir "%BUILD%"
 
 echo [1/7] Configure native baseline...
 set "STAGE=Configure native baseline"
-cmake -S "%REPO%" -B "%BUILD%\native" -DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
+cmake -S "%REPO%" -B "%BUILD%\native" %COMMON_FLAGS% -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 echo [2/7] Build native baseline...
 set "STAGE=Build native baseline"
@@ -103,7 +104,7 @@ if not exist "!NATIVE_EXE!" (
 echo [3/7] Configure and build CG...
 set "BACKEND_BUILD_FAILED=0"
 set "STAGE=Configure CG"
-cmake -S "%EXP%" -B "%BUILD%\cg" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG >> "%LOG%" 2>&1
+cmake -S "%EXP%" -B "%BUILD%\cg" %COMMON_FLAGS% -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG >> "%LOG%" 2>&1
 if errorlevel 1 (
   set "BACKEND_BUILD_FAILED=1"
   set "FAILED=1"
@@ -122,7 +123,7 @@ if errorlevel 1 (
 
 echo [4/7] Configure and build LDLT...
 set "STAGE=Configure LDLT"
-cmake -S "%EXP%" -B "%BUILD%\ldlt" -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT >> "%LOG%" 2>&1
+cmake -S "%EXP%" -B "%BUILD%\ldlt" %COMMON_FLAGS% -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT >> "%LOG%" 2>&1
 if errorlevel 1 (
   set "BACKEND_BUILD_FAILED=1"
   set "FAILED=1"
