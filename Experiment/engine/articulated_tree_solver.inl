@@ -611,14 +611,14 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			b3Vec3 wa = a < 0 ? b3Vec3_zero : newAngularVelocity[a];
 			b3Vec3 wb = b < 0 ? b3Vec3_zero : newAngularVelocity[b];
 			float speed = b3Dot( b3Sub( wb, wa ), axis );
-			// Only prevent additional outward motion here; native bias
-			// already handles penetration of the angular interval.
+			// Add only the missing corrective impulse. Releasing an existing
+			// native impulse here would undo its biased penetration recovery.
 			float loBias = fmaxf( angle - joint->lowerAngle, 0.0f ) * context->inv_h;
 			float hiBias = fmaxf( joint->upperAngle - angle, 0.0f ) * context->inv_h;
-			float dl = fmaxf( -( speed + loBias ) / k, -lower[i] );
+			float dl = fmaxf( -( speed + loBias ) / k, 0.0f );
 			lower[i] += dl;
 			speed += k * dl;
-			float du = fmaxf( ( speed - hiBias ) / k, -upper[i] );
+			float du = fmaxf( ( speed - hiBias ) / k, 0.0f );
 			upper[i] += du;
 			float impulse = dl - du;
 			if ( a >= 0 ) newAngularVelocity[a] = b3MulSub( newAngularVelocity[a], impulse, ga );
