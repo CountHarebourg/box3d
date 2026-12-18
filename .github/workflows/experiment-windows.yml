@@ -61,6 +61,16 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
+          $nativeExe = "build/native/bin/Release/ragdoll_stability.exe"
+          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/native/bin/ragdoll_stability.exe" }
+          if (-not (Test-Path $nativeExe)) { throw "Native ragdoll benchmark executable not found" }
+          $nativeResults = @{}
+          foreach ($scene in @(0, 1)) {
+            $raw = & $nativeExe $scene 100 1 1 360 18
+            if ($LASTEXITCODE -ne 0) { throw "Native scene $scene benchmark failed" }
+            $nativeResults[$scene] = $raw | ConvertFrom-Json
+            Write-Output "NATIVE scene $scene JSON: $raw"
+          }
           $cases = @(
             @{ exe = "build/experiment-cg/bin/Release/experiment_ragdoll_stability.exe"; backend = "CG" },
             @{ exe = "build/experiment-ldlt/bin/Release/experiment_ragdoll_stability.exe"; backend = "LDLT" }
@@ -80,6 +90,24 @@ jobs:
                 $failures += "$($case.backend) scene $scene fallback: attempted=$($data.solver_attempted_islands), eligible=$($data.solver_eligible_islands), solved=$($data.solver_solved_islands), fallback=$($data.solver_fallback_islands), gather=$($data.solver_gather_fallback_islands), linear=$($data.solver_linear_solve_fallback_islands), maxIter=$($data.solver_linear_max_iteration_fallback_islands), breakdown=$($data.solver_linear_breakdown_fallback_islands), residualReject=$($data.solver_linear_residual_fallback_islands), invalid=$($data.solver_linear_invalid_fallback_islands), commit=$($data.solver_commit_fallback_islands), residual=$($data.solver_max_relative_residual)"
               }
               if ($data.solver_max_relative_residual -gt 2e-4) { $failures += "$($case.backend) scene $scene residual $($data.solver_max_relative_residual) exceeded limit" }
+              $baseline = $nativeResults[$scene]
+              foreach ($metric in @("peak_stretch", "rms_stretch", "late_stretch", "final_stretch")) {
+                if ($data.$metric -gt $baseline.$metric + 0.001) {
+                  $failures += "$($case.backend) scene $scene regressed $metric: native=$($baseline.$metric), candidate=$($data.$metric)"
+                }
+              }
+              foreach ($metric in @("peak_cone_violation_rad", "peak_twist_violation_rad", "peak_hinge_misalignment_rad")) {
+                if ($data.$metric -gt $baseline.$metric + 0.01) {
+                  $failures += "$($case.backend) scene $scene regressed $metric: native=$($baseline.$metric), candidate=$($data.$metric)"
+                }
+              }
+              if ($data.peak_speed -gt $baseline.peak_speed * 1.01 + 0.01) {
+                $failures += "$($case.backend) scene $scene peak speed regression: native=$($baseline.peak_speed), candidate=$($data.peak_speed)"
+              }
+              if ($data.escaped_body_frames -gt $baseline.escaped_body_frames -or
+                  $data.wall_crossed_body_frames -gt $baseline.wall_crossed_body_frames) {
+                $failures += "$($case.backend) scene $scene introduced body escapes"
+              }
             }
           }
           if ($failures.Count -gt 0) { throw ($failures -join "`n") }
