@@ -95,9 +95,10 @@ cmake --build build/experiment-ldlt --config Release --parallel
 ./build/experiment-ldlt/bin/experiment_ragdoll_stability 1 100 1 1 360 18
 ```
 
-The humanoid impact scene contains contacts, so it is deliberately routed
-through native fallback in this first adapter. The contact-free spherical and
-revolute chain scenes are the initial adapter validation workloads. The current
+The humanoid impact scene exercises the fallback when its island has contacts;
+its pre-impact contact-free intervals may still be eligible for anchor refinement.
+The contact-free spherical and revolute chain scenes remain the primary adapter
+validation workloads. The current
 tree eligibility rule permits at most one static-body attachment (not a
 branching fixed root); a tree with no static attachment is also allowed.
 
