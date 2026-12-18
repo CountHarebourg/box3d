@@ -293,10 +293,11 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	double pivotFloor = pivotTolerance * fmax( scale, DBL_MIN );
 	for ( int k = 0; k < n; ++k )
 	{
-		double d = factor[(size_t)k * n + k];
+		double* rowK = factor + (size_t)k * n;
+		double d = rowK[k];
 		for ( int j = 0; j < k; ++j )
 		{
-			double lkj = factor[(size_t)k * n + j];
+			double lkj = rowK[j];
 			d -= lkj * lkj * diagonal[j];
 		}
 
@@ -309,12 +310,13 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 
 		for ( int i = k + 1; i < n; ++i )
 		{
-			double value = factor[(size_t)i * n + k];
+			double* rowI = factor + (size_t)i * n;
+			double value = rowI[k];
 			for ( int j = 0; j < k; ++j )
 			{
-				value -= factor[(size_t)i * n + j] * factor[(size_t)k * n + j] * diagonal[j];
+				value -= rowI[j] * rowK[j] * diagonal[j];
 			}
-			factor[(size_t)i * n + k] = value / d;
+			rowI[k] = value / d;
 		}
 	}
 
@@ -388,8 +390,9 @@ static void b3ExperimentApplyDenseMatrix( const float* x, float* y, void* contex
 	for ( int i = 0; i < op->n; ++i )
 	{
 		double sum = 0.0;
+		const float* row = op->matrix + (size_t)i * op->n;
 		for ( int j = 0; j < op->n; ++j )
-			sum += (double)op->matrix[(size_t)i * op->n + j] * x[j];
+			sum += (double)row[j] * x[j];
 		y[i] = (float)sum;
 	}
 }
