@@ -386,15 +386,45 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		}
 	}
 
+	// Mixed linear/angular equations have very different units and diagonal
+	// magnitudes. Equilibrate by congruence, preserving symmetry and the
+	// physical solution. Retain the original system for acceptance checks.
+	float scaledMatrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
+	float scaledRhs[b3ExperimentTreeMaxDofs];
+	float scales[b3ExperimentTreeMaxDofs];
+	bool mixed = dimension != 3 * rowCount;
+	for ( int i = 0; i < dimension; ++i )
+	{
+		scales[i] = mixed ? 1.0f / sqrtf( matrix[(size_t)i * dimension + i] ) : 1.0f;
+		scaledRhs[i] = scales[i] * rhs[i];
+	}
+	for ( int i = 0; i < dimension; ++i )
+	{
+		for ( int j = i; j < dimension; ++j )
+		{
+			double value = 0.5 * ( (double)matrix[(size_t)i * dimension + j] + matrix[(size_t)j * dimension + i] );
+			float scaled = (float)( value * scales[i] * scales[j] );
+			scaledMatrix[(size_t)i * dimension + j] = scaled;
+			scaledMatrix[(size_t)j * dimension + i] = scaled;
+		}
+		inverseDiagonal[i] = 1.0f / scaledMatrix[(size_t)i * dimension + i];
+	}
 	b3ExperimentLinearStats stats = { 0 };
 	b3ExperimentLinearStatus status;
+	const float* solveMatrix = mixed ? scaledMatrix : matrix;
+	const float* solveRhs = mixed ? scaledRhs : rhs;
+	if ( !mixed )
+	{
+		for ( int i = 0; i < dimension; ++i ) inverseDiagonal[i] = 1.0f / matrix[(size_t)i * dimension + i];
+	}
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
-	b3ExperimentDenseOperator op = { dimension, matrix };
-	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, rhs, solution,
-		inverseDiagonal, 4 * dimension, 1.0e-4, 1.0e-7, &stats );
+	b3ExperimentDenseOperator op = { dimension, solveMatrix };
+	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, solveRhs, solution,
+		inverseDiagonal, ( mixed ? 16 : 4 ) * dimension, mixed ? 1.0e-6 : 1.0e-4, 1.0e-7, &stats );
 #else
-	status = b3ExperimentSolveLDLT( dimension, matrix, rhs, solution, 1.0e-12, &stats );
+	status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
 #endif
+	for ( int i = 0; i < dimension; ++i ) solution[i] *= scales[i];
 	if ( outputStats != NULL )
 	{
 		*outputStats = stats;
