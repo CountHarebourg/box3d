@@ -611,15 +611,44 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			b3Vec3 wa = a < 0 ? b3Vec3_zero : newAngularVelocity[a];
 			b3Vec3 wb = b < 0 ? b3Vec3_zero : newAngularVelocity[b];
 			float speed = b3Dot( b3Sub( wb, wa ), axis );
-			// Add only the missing corrective impulse. Releasing an existing
-			// native impulse here would undo its biased penetration recovery.
-			float loBias = fmaxf( angle - joint->lowerAngle, 0.0f ) * context->inv_h;
-			float hiBias = fmaxf( joint->upperAngle - angle, 0.0f ) * context->inv_h;
-			float dl = fmaxf( -( speed + loBias ) / k, 0.0f );
-			lower[i] += dl;
+			// Match the native revolute lower-limit update, including release of
+			// stale accumulated impulse. The total impulse remains nonnegative.
+			float lowerC = angle - joint->lowerAngle;
+			float lowerBias = 0.0f, lowerMassScale = 1.0f, lowerImpulseScale = 0.0f;
+			if ( lowerC > 0.0f )
+			{
+				// Speculative limit: prevent crossing during this substep.
+				lowerBias = lowerC * context->inv_h;
+			}
+			else if ( useBias )
+			{
+				lowerBias = rows[i].sim->constraintSoftness.biasRate * lowerC;
+				lowerMassScale = rows[i].sim->constraintSoftness.massScale;
+				lowerImpulseScale = rows[i].sim->constraintSoftness.impulseScale;
+			}
+			float oldLower = lower[i];
+			float dl = fmaxf( -lowerMassScale * ( speed + lowerBias ) / k -
+				lowerImpulseScale * oldLower, -oldLower );
+			lower[i] = oldLower + dl;
 			speed += k * dl;
-			float du = fmaxf( ( speed - hiBias ) / k, 0.0f );
-			upper[i] += du;
+
+			// Match the native upper-limit update (opposite Jacobian sign).
+			float upperC = joint->upperAngle - angle;
+			float upperBias = 0.0f, upperMassScale = 1.0f, upperImpulseScale = 0.0f;
+			if ( upperC > 0.0f )
+			{
+				upperBias = upperC * context->inv_h;
+			}
+			else if ( useBias )
+			{
+				upperBias = rows[i].sim->constraintSoftness.biasRate * upperC;
+				upperMassScale = rows[i].sim->constraintSoftness.massScale;
+				upperImpulseScale = rows[i].sim->constraintSoftness.impulseScale;
+			}
+			float oldUpper = upper[i];
+			float du = fmaxf( upperMassScale * ( speed - upperBias ) / k -
+				upperImpulseScale * oldUpper, -oldUpper );
+			upper[i] = oldUpper + du;
 			float impulse = dl - du;
 			if ( a >= 0 ) newAngularVelocity[a] = b3MulSub( newAngularVelocity[a], impulse, ga );
 			if ( b >= 0 ) newAngularVelocity[b] = b3MulAdd( newAngularVelocity[b], impulse, gb );
