@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix5
+echo Runner version: 2026-12-18-fix6
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -90,13 +90,6 @@ cmake --build "%BUILD%\native" --config Release --target ragdoll_stability --par
 if errorlevel 1 goto :failed
 
 set "NATIVE_EXE=%BUILD%\native\bin\Release\ragdoll_stability.exe"
-if not exist "!NATIVE_EXE!" set "NATIVE_EXE="
-if not defined NATIVE_EXE (
-  for /r "%BUILD%\native" %%F in (ragdoll_stability.exe) do if not defined NATIVE_EXE set "NATIVE_EXE=%%F"
-)
-if not defined NATIVE_EXE (
-  for /r "%BUILD%\native" %%F in (ragdoll_stability) do if not defined NATIVE_EXE set "NATIVE_EXE=%%F"
-)
 if not defined NATIVE_EXE (
   set "STAGE=Locate native benchmark executable"
   echo ERROR: Could not locate ragdoll_stability executable.
@@ -152,13 +145,27 @@ if not exist "!LDLT_CHECK!" (
 >> "%LOG%" echo CG numerical checks: !CG_CHECK!
 >> "%LOG%" echo LDLT numerical checks: !LDLT_CHECK!
 
-echo [5/7] Run numerical solver checks...
+echo [5/7] Run both numerical solver checks...
+set "SOLVER_CHECK_FAILED=0"
 set "STAGE=CG numerical checks"
 "!CG_CHECK!" > "%OUT%\cg_linear_checks.txt" 2>&1
-if errorlevel 1 goto :failed
+if errorlevel 1 (
+  set "SOLVER_CHECK_FAILED=1"
+  set "FAILED=1"
+  >> "%LOG%" echo CG numerical checks failed. See cg_linear_checks.txt.
+)
 set "STAGE=LDLT numerical checks"
 "!LDLT_CHECK!" > "%OUT%\ldlt_linear_checks.txt" 2>&1
-if errorlevel 1 goto :failed
+if errorlevel 1 (
+  set "SOLVER_CHECK_FAILED=1"
+  set "FAILED=1"
+  >> "%LOG%" echo LDLT numerical checks failed. See ldlt_linear_checks.txt.
+)
+if "!SOLVER_CHECK_FAILED!"=="1" (
+  set "STAGE=Numerical solver acceptance checks"
+  echo ERROR: One or more numerical solver checks failed. Ragdoll runs are skipped.
+  goto :package
+)
 
 echo [6/7] Run native, CG and LDLT ragdoll smoke tests...
 set "STAGE=Native spherical chain"
