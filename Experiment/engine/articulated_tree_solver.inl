@@ -391,6 +391,7 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	}
 	++b3ExperimentTreeStats.solvedIslands;
 	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
+	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
 	if ( linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
 	{
 		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
