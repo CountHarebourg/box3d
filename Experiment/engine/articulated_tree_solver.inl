@@ -297,7 +297,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		{
 			b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
 			if ( !b3ExperimentIsFinite( joint->lowerAngle ) || !b3ExperimentIsFinite( joint->upperAngle ) ||
-				 joint->lowerAngle > joint->upperAngle ||
+				 joint->lowerAngle >= joint->upperAngle ||
 				 !b3ExperimentIsFinite( joint->lowerImpulse ) || joint->lowerImpulse < 0.0f ||
 				 !b3ExperimentIsFinite( joint->upperImpulse ) || joint->upperImpulse < 0.0f ||
 				 !b3ExperimentIsFiniteVec3( rows[i].twistAxis ) ||
@@ -502,6 +502,11 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		if ( rows[i].lowerOffset < 0 ) continue;
 		b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
 		float old[2] = { joint->lowerImpulse, joint->upperImpulse };
+		// The two unilateral Jacobians are exact opposites. Remove any common
+		// stale warm-start component without changing the net axial impulse.
+		float commonImpulse = fminf( old[0], old[1] );
+		old[0] -= commonImpulse;
+		old[1] -= commonImpulse;
 		int offsets[2] = { rows[i].lowerOffset, rows[i].upperOffset };
 		b3Softness softness = rows[i].sim->constraintSoftness;
 		float gamma = useBias ? softness.impulseScale / softness.massScale : 0.0f;
@@ -778,8 +783,12 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	{
 		if ( rows[i].lowerOffset < 0 ) continue;
 		b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
-		float delta = ( newLowerImpulse[i] - joint->lowerImpulse ) -
-			( newUpperImpulse[i] - joint->upperImpulse );
+		float oldLower = joint->lowerImpulse;
+		float oldUpper = joint->upperImpulse;
+		float commonImpulse = fminf( oldLower, oldUpper );
+		oldLower -= commonImpulse;
+		oldUpper -= commonImpulse;
+		float delta = ( newLowerImpulse[i] - oldLower ) - ( newUpperImpulse[i] - oldUpper );
 		b3Vec3 gA = b3MulMV( rows[i].inverseInertia[0], rows[i].twistAxis );
 		b3Vec3 gB = b3MulMV( rows[i].inverseInertia[1], rows[i].twistAxis );
 		int a = rows[i].index[0] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[0];
