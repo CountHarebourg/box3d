@@ -346,6 +346,19 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		}
 	}
 
+	// Jacobians are invariant throughout this assembly pass.
+	b3Vec3 linearJacobian[b3ExperimentTreeMaxJoints][2][5];
+	b3Vec3 angularJacobian[b3ExperimentTreeMaxJoints][2][5];
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		for ( int endpoint = 0; endpoint < 2; ++endpoint )
+		{
+			for ( int component = 0; component < rows[i].dofs; ++component )
+				b3ExperimentRowJacobian( rows + i, endpoint, component,
+					&linearJacobian[i][endpoint][component], &angularJacobian[i][endpoint][component] );
+		}
+	}
+
 	// Assemble the bilateral anchor and collinearity block.
 	for ( int i = 0; i < rowCount; ++i )
 	{
@@ -365,12 +378,12 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 					float sign = endpointI == endpointJ ? 1.0f : -1.0f;
 					for ( int column = 0; column < rows[j].dofs; ++column )
 					{
-						b3Vec3 lj, aj;
-						b3ExperimentRowJacobian( rows + j, endpointJ, column, &lj, &aj );
+						b3Vec3 lj = linearJacobian[j][endpointJ][column];
+						b3Vec3 aj = angularJacobian[j][endpointJ][column];
 						for ( int component = 0; component < rows[i].dofs; ++component )
 						{
-							b3Vec3 li, ai;
-							b3ExperimentRowJacobian( rows + i, endpointI, component, &li, &ai );
+							b3Vec3 li = linearJacobian[i][endpointI][component];
+							b3Vec3 ai = angularJacobian[i][endpointI][component];
 							matrix[(size_t)( rows[i].offset + component ) * dimension + rows[j].offset + column] +=
 								sign * b3ExperimentJacobianResponse( li, ai, lj, aj,
 									rows[i].inverseMass[endpointI], rows[i].inverseInertia[endpointI] );
@@ -432,8 +445,8 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 						float signJ = endpointJ == 0 ? -1.0f : 1.0f;
 						for ( int component = 0; component < rows[j].dofs; ++component )
 						{
-							b3Vec3 linearJ, angularJ;
-							b3ExperimentRowJacobian( rows + j, endpointJ, component, &linearJ, &angularJ );
+							b3Vec3 linearJ = linearJacobian[j][endpointJ][component];
+							b3Vec3 angularJ = angularJacobian[j][endpointJ][component];
 							float value = baseSignL * signJ * b3ExperimentJacobianResponse(
 								b3Vec3_zero, limitRow->twistAxis, linearJ, angularJ,
 								limitRow->inverseMass[endpointL], limitRow->inverseInertia[endpointL] );
