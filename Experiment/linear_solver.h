@@ -74,6 +74,12 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
 	int maxActiveSetIterations, b3ExperimentBoundedStats* stats );
 
+// Optional feasible initial iterate, separate from output x. The caller must
+// ensure the initial free principal system is SPD (e.g. no opposite limit pair).
+b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCount,
+	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
+	int maxActiveSetIterations, b3ExperimentBoundedStats* stats, const float* initial );
+
 // Compute ||A*x-b||_2 / max(||b||_2, 1) for a dense row-major matrix.
 double b3ExperimentDenseRelativeResidual( int n, const float* matrix, const float* b, const float* x );
 
