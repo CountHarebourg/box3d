@@ -161,6 +161,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native branching revolute reference failed" }
           $baseline = $raw | ConvertFrom-Json
           Write-Output "NATIVE branching revolute JSON: $raw"
+          $failures = @()
           foreach ($backend in @("CG", "LDLT")) {
             $exe = "build/experiment-$($backend.ToLowerInvariant())/bin/Release/experiment_ragdoll_stability.exe"
             $raw = & $exe 5 100 1 1 360 5
@@ -171,22 +172,23 @@ jobs:
                 $data.solver_solved_islands -ne $data.solver_attempted_islands -or
                 $data.solver_fallback_islands -ne 0 -or
                 $data.solver_max_relative_residual -gt 2e-4) {
-              throw "$backend branching revolute convergence failure"
+              $failures += "$backend branching revolute convergence failure"
             }
             foreach ($metric in @("peak_stretch", "rms_stretch", "late_stretch", "final_stretch")) {
               if ($data.$metric -gt $baseline.$metric + 0.001) {
-                throw "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
+                $failures += "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
               }
             }
             foreach ($metric in @("peak_twist_violation_rad", "peak_hinge_misalignment_rad")) {
               if ($data.$metric -gt $baseline.$metric + 0.01) {
-                throw "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
+                $failures += "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
               }
             }
             if ($data.peak_speed -gt $baseline.peak_speed * 1.01 + 0.01) {
-              throw "$backend branching tree peak speed regression"
+              $failures += "$backend branching tree peak speed regression"
             }
           }
+          if ($failures.Count -gt 0) { throw ($failures -join "`n") }
 
       - name: Validate free-pair momentum and energy
         shell: pwsh
