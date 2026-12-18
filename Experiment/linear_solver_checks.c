@@ -120,11 +120,11 @@ static int RunCase( int n )
 	passed = passed && stressHonest && stressLDLTHonest;
 
 	printf( "{\"n\":%d,\"cg_status\":%d,\"cg_iterations\":%d,\"cg_residual\":%.9g,"
-		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_residual\":%.9g,"
+		"\"cg_us\":%.3f,\"ldlt_status\":%d,\"ldlt_factorization_steps\":%d,\"ldlt_residual\":%.9g,"
 		"\"ldlt_us\":%.3f,\"cg_stress_status\":%d,\"cg_stress_iterations\":%d,\"cg_stress_residual\":%.9g,"
-		"\"cg_stress_no_false_convergence\":%s,\"ldlt_stress_status\":%d,\"ldlt_stress_residual\":%.9g,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
-		cgMicroseconds, ldltStatus, ldltResidual, ldltMicroseconds, stressStatus, stressStats.iterations, stressResidual,
-		stressHonest ? "true" : "false", stressLDLTStatus, stressLDLTResidual, passed ? "true" : "false" );
+		"\"cg_stress_no_false_convergence\":%s,\"ldlt_stress_status\":%d,\"ldlt_stress_factorization_steps\":%d,\"ldlt_stress_residual\":%.9g,\"passed\":%s}\n", n, cgStatus, cgStats.iterations, cgResidual,
+		cgMicroseconds, ldltStatus, ldltStats.factorizationSteps, ldltResidual, ldltMicroseconds, stressStatus, stressStats.iterations, stressResidual,
+		stressHonest ? "true" : "false", stressLDLTStatus, stressLDLTStats.factorizationSteps, stressLDLTResidual, passed ? "true" : "false" );
 
 	free( dense ); free( b ); free( xCG ); free( xLDLT ); free( inverseDiagonal );
 	return passed ? 0 : 1;
