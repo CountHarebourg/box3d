@@ -26,7 +26,16 @@ endif()
 # Compile a private copy of the engine with only its solver translation unit
 # replaced by the Experiment copy. Production src/ files remain untouched.
 file(GLOB BOX3D_EXPERIMENT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
-list(FILTER BOX3D_EXPERIMENT_SOURCES EXCLUDE REGEX "src/(solver|support_wide4|support_wide8)\\.c$")
+list(FILTER BOX3D_EXPERIMENT_SOURCES EXCLUDE REGEX "src/solver\\.c$")
+if (BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
+	# The repository adds these optional translation units only when this
+	# feature is enabled. They were excluded from the GLOB above to avoid
+	# empty translation units in the default configuration.
+	list(APPEND BOX3D_EXPERIMENT_SOURCES
+		"${CMAKE_CURRENT_SOURCE_DIR}/../src/support_wide4.c"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../src/support_wide8.c"
+	)
+endif()
 list(APPEND BOX3D_EXPERIMENT_SOURCES
 	"${CMAKE_CURRENT_SOURCE_DIR}/engine/solver.c"
 	"${CMAKE_CURRENT_SOURCE_DIR}/linear_solver.c"
@@ -85,6 +94,9 @@ endif()
 if (MSVC AND NOT BOX3D_DISABLE_SIMD AND NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" AND
 	CMAKE_C_COMPILER_ARCHITECTURE_ID MATCHES "^(x64|X86)$")
 	set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/../src/wide8.c" PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+	if (BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
+		set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/../src/support_wide8.c" PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+	endif()
 endif()
 if (BOX3D_DOUBLE_PRECISION)
 	target_compile_definitions(box3d_experiment PUBLIC BOX3D_DOUBLE_PRECISION)
