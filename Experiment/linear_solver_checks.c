@@ -197,10 +197,122 @@ static int RunOppositeBoundRowsCase( b3ExperimentLinearBackend backend )
 	return passed ? 0 : 1;
 }
 
+
+/* Exhaustively enumerate the faces of a small convex QP. Independent
+ * double-precision Gaussian elimination with partial pivoting is used
+ * instead of either production reduced-system backend. */
+static bool ReferenceBounded( const float* a, const float* b, double* answer )
+{
+	enum { N = 6, B = 2 };
+	double best = HUGE_VAL;
+	for ( unsigned mask = 0; mask < ( 1u << ( N - B ) ); ++mask )
+	{
+		int indices[N], count = 0;
+		double m[N][N + 1] = { { 0 } }, x[N] = { 0 };
+		for ( int i = 0; i < N; ++i )
+			if ( i < B || ( mask & ( 1u << ( i - B ) ) ) ) indices[count++] = i;
+		for ( int i = 0; i < count; ++i )
+		{
+			for ( int j = 0; j < count; ++j ) m[i][j] = a[indices[i] * N + indices[j]];
+			m[i][count] = b[indices[i]];
+		}
+		bool valid = true;
+		for ( int k = 0; k < count; ++k )
+		{
+			int pivot = k;
+			for ( int i = k + 1; i < count; ++i )
+				if ( fabs( m[i][k] ) > fabs( m[pivot][k] ) ) pivot = i;
+			if ( fabs( m[pivot][k] ) < 1.0e-12 ) { valid = false; break; }
+			for ( int j = k; j <= count; ++j )
+			{
+				double t = m[k][j]; m[k][j] = m[pivot][j]; m[pivot][j] = t;
+			}
+			for ( int i = k + 1; i < count; ++i )
+			{
+				double t = m[i][k] / m[k][k];
+				for ( int j = k; j <= count; ++j ) m[i][j] -= t * m[k][j];
+			}
+		}
+		if ( !valid ) continue;
+		for ( int i = count - 1; i >= 0; --i )
+		{
+			double v = m[i][count];
+			for ( int j = i + 1; j < count; ++j ) v -= m[i][j] * x[indices[j]];
+			x[indices[i]] = v / m[i][i];
+		}
+		for ( int i = B; i < N; ++i ) if ( x[i] < -1.0e-10 ) valid = false;
+		if ( !valid ) continue;
+		double objective = 0.0;
+		for ( int i = 0; i < N; ++i )
+		{
+			objective -= b[i] * x[i];
+			for ( int j = 0; j < N; ++j ) objective += 0.5 * x[i] * a[i * N + j] * x[j];
+		}
+		if ( objective < best )
+		{
+			best = objective;
+			for ( int i = 0; i < N; ++i ) answer[i] = x[i];
+		}
+	}
+	return isfinite( best ) != 0;
+}
+
+static int RunExhaustiveReferenceCases( void )
+{
+	enum { N = 6, B = 2, Cases = 128 };
+	int failures = 0;
+	double maxError = 0.0, maxKKT = 0.0;
+	for ( int c = 0; c < Cases; ++c )
+	{
+		float a[N * N], b[N], r[N * N];
+		double reference[N];
+		for ( int i = 0; i < N * N; ++i )
+			r[i] = (float)( ( ( c + 3 ) * ( i + 7 ) * 37 + i * i * 13 ) % 101 - 50 ) / 50.0f;
+		for ( int i = 0; i < N; ++i )
+		{
+			b[i] = (float)( ( ( c + 11 ) * ( i + 5 ) * 19 + i * i * 7 ) % 97 - 48 ) / 16.0f;
+			for ( int j = 0; j < N; ++j )
+			{
+				double v = i == j ? 1.0 : 0.0;
+				for ( int k = 0; k < N; ++k ) v += (double)r[k * N + i] * r[k * N + j];
+				a[i * N + j] = (float)v;
+			}
+		}
+		if ( !ReferenceBounded( a, b, reference ) ) { ++failures; continue; }
+		for ( int backend = 0; backend < 2; ++backend )
+		{
+			float x[N] = { 0 };
+			b3ExperimentLinearStatus status = b3ExperimentSolveBoundedSPD( N, B, a, b, x,
+				(b3ExperimentLinearBackend)backend, 128, NULL );
+			bool passed = status == b3_experimentLinearConverged;
+			for ( int i = 0; i < N; ++i )
+			{
+				double g = -b[i];
+				for ( int j = 0; j < N; ++j ) g += (double)a[i * N + j] * x[j];
+				double error = fabs( x[i] - reference[i] );
+				double kkt = i < B ? fabs( g ) :
+					fmax( fmax( 0.0, -x[i] ), fmax( fmax( 0.0, -g ), fabs( x[i] * g ) ) );
+				maxError = fmax( maxError, error );
+				maxKKT = fmax( maxKKT, kkt );
+				if ( !isfinite( error ) || !isfinite( kkt ) || error > 5.0e-5 || kkt > 1.0e-4 ) passed = false;
+			}
+			if ( !passed )
+			{
+				++failures;
+				printf( "{\"reference_case\":%d,\"backend\":%d,\"status\":%d,\"passed\":false}\n", c, backend, status );
+			}
+		}
+	}
+	printf( "{\"reference_cases\":%d,\"failures\":%d,\"max_error\":%.9g,\"max_kkt\":%.9g,\"passed\":%s}\n",
+		Cases, failures, maxError, maxKKT, failures == 0 ? "true" : "false" );
+	return failures != 0;
+}
+
 int main( void )
 {
 	const int sizes[] = { 8, 32, 64, 128, 256 };
-	int failed = RunBoundedActiveSetCase( b3_experimentBackendCG );
+	int failed = RunExhaustiveReferenceCases();
+	failed |= RunBoundedActiveSetCase( b3_experimentBackendCG );
 	failed |= RunBoundedActiveSetCase( b3_experimentBackendLDLT );
 	failed |= RunOppositeBoundRowsCase( b3_experimentBackendCG );
 	failed |= RunOppositeBoundRowsCase( b3_experimentBackendLDLT );
