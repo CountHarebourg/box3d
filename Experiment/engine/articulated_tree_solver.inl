@@ -121,9 +121,10 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 		}
 
 		b3JointSim* sim = b3GetJointSim( world, joint );
-		// The first adapter is intentionally limited to the default constraint
-		// softness and joints without reaction-threshold event side effects.
-		if ( sim == NULL || sim->constraintHertz != 60.0f || sim->constraintDampingRatio != 2.0f ||
+		// Per-joint diagonal regularization supports distinct finite softness
+		// settings. Keep reaction-threshold side effects on the native path.
+		if ( sim == NULL || !b3ExperimentIsFinite( sim->constraintHertz ) || sim->constraintHertz <= 0.0f ||
+			 !b3ExperimentIsFinite( sim->constraintDampingRatio ) || sim->constraintDampingRatio < 0.0f ||
 			 sim->forceThreshold != FLT_MAX || sim->torqueThreshold != FLT_MAX )
 		{
 			return false;
