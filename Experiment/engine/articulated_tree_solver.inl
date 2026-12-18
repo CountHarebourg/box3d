@@ -23,7 +23,7 @@ enum
 {
 	b3ExperimentTreeMaxJoints = 16,
 	b3ExperimentTreeMaxBodies = b3ExperimentTreeMaxJoints + 1,
-	b3ExperimentTreeMaxDofs = 5 * b3ExperimentTreeMaxJoints,
+	b3ExperimentTreeMaxDofs = 7 * b3ExperimentTreeMaxJoints,
 };
 
 static b3ExperimentArticulatedStats b3ExperimentTreeStats;
@@ -53,6 +53,10 @@ typedef struct b3ExperimentTreeRow
 	b3Vec3 angularAxis[2];
 	b3Vec2 angularRhs;
 	b3Vec2* angularImpulse;
+	b3Vec3 twistAxis;
+	float twistAngle;
+	float twistSpeed;
+	int lowerOffset, upperOffset;
 } b3ExperimentTreeRow;
 
 typedef struct b3ExperimentDenseOperator
@@ -141,6 +145,8 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 		b3ExperimentTreeRow* row = rows + count;
 		row->sim = sim;
 		row->dofs = 3;
+		row->lowerOffset = -1;
+		row->upperOffset = -1;
 		row->angularImpulse = NULL;
 		row->inverseMass[0] = sim->invMassA;
 		row->inverseMass[1] = sim->invMassB;
@@ -230,6 +236,9 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 			b3Quat q = b3InvMulQuat( qa, qb );
 			row->angularAxis[0] = b3MulSV( 0.5f, b3RotateVector( qa, b3Add( b3MulSV( q.s, b3Vec3_axisX ), b3Cross( q.v, b3Vec3_axisX ) ) ) );
 			row->angularAxis[1] = b3MulSV( 0.5f, b3RotateVector( qa, b3Add( b3MulSV( q.s, b3Vec3_axisY ), b3Cross( q.v, b3Vec3_axisY ) ) ) );
+			row->twistAxis = r->rotationAxisZ;
+			row->twistAngle = b3GetTwistAngle( q );
+			row->twistSpeed = b3Dot( b3Sub( state[1]->angularVelocity, state[0]->angularVelocity ), row->twistAxis );
 			b3Vec3 w = b3Sub( state[0]->angularVelocity, state[1]->angularVelocity );
 			row->angularRhs = (b3Vec2){ b3Dot( w, row->angularAxis[0] ), b3Dot( w, row->angularAxis[1] ) };
 			if ( useBias ) row->angularRhs = b3Sub2( row->angularRhs, b3MulSV2( sim->constraintSoftness.biasRate, (b3Vec2){ q.v.x, q.v.y } ) );
