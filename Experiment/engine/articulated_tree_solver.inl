@@ -383,14 +383,10 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3ExperimentTreeRow* rows,
 	b3StepContext* context, const float* solution )
 {
-	b3Vec3 linearDelta[b3ExperimentTreeMaxBodies];
-	b3Vec3 angularDelta[b3ExperimentTreeMaxBodies];
 	b3Vec3 newLinearVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAccumulatedImpulse[b3ExperimentTreeMaxJoints];
 	b3BodyState* bodyStates[b3ExperimentTreeMaxBodies];
-	memset( linearDelta, 0, sizeof( linearDelta ) );
-	memset( angularDelta, 0, sizeof( angularDelta ) );
 	memset( bodyStates, 0, sizeof( bodyStates ) );
 
 	// Preflight every cache and body update first. A bad value must not leave
@@ -423,19 +419,27 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			}
 
 			b3BodyState* state = context->states + index;
-			if ( bodyStates[node] != NULL && bodyStates[node] != state )
+			if ( bodyStates[node] == NULL )
+			{
+				bodyStates[node] = state;
+				newLinearVelocity[node] = state->linearVelocity;
+				newAngularVelocity[node] = state->angularVelocity;
+			}
+			else if ( bodyStates[node] != state )
 			{
 				return false;
 			}
-			bodyStates[node] = state;
 
+			// Accumulate in the same row/endpoint order as the original native
+			// sequential impulse application, but only in local scratch state.
 			b3Vec3 signedImpulse = endpoint == 0 ? b3Neg( impulse ) : impulse;
-			linearDelta[node] = b3MulAdd( linearDelta[node], rows[i].inverseMass[endpoint], signedImpulse );
+			newLinearVelocity[node] = b3MulAdd( newLinearVelocity[node],
+				rows[i].inverseMass[endpoint], signedImpulse );
 			b3Vec3 angularImpulse = b3MulMV( rows[i].inverseInertia[endpoint],
 				b3Cross( rows[i].anchor[endpoint], signedImpulse ) );
-			angularDelta[node] = b3Add( angularDelta[node], angularImpulse );
-			if ( !b3ExperimentIsFiniteVec3( linearDelta[node] ) ||
-				 !b3ExperimentIsFiniteVec3( angularDelta[node] ) )
+			newAngularVelocity[node] = b3Add( newAngularVelocity[node], angularImpulse );
+			if ( !b3ExperimentIsFiniteVec3( newLinearVelocity[node] ) ||
+				 !b3ExperimentIsFiniteVec3( newAngularVelocity[node] ) )
 			{
 				return false;
 			}
@@ -444,15 +448,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 
 	for ( int node = 0; node < bodyCount; ++node )
 	{
-		b3BodyState* state = bodyStates[node];
-		if ( state == NULL )
-		{
-			return false;
-		}
-		newLinearVelocity[node] = b3Add( state->linearVelocity, linearDelta[node] );
-		newAngularVelocity[node] = b3Add( state->angularVelocity, angularDelta[node] );
-		if ( !b3ExperimentIsFiniteVec3( newLinearVelocity[node] ) ||
-			 !b3ExperimentIsFiniteVec3( newAngularVelocity[node] ) )
+		if ( bodyStates[node] == NULL )
 		{
 			return false;
 		}
