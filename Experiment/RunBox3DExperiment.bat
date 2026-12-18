@@ -8,6 +8,7 @@ for %%I in ("%EXP%..") do set "REPO=%%~fI"
 set "BUILD=%EXP%_build"
 set "OUT=%EXP%Box3DExperimentResults"
 set "ZIP=%EXP%Box3DExperimentResults.zip"
+set "PACKLOG=%EXP%Box3DExperimentPackaging.log"
 set "LOG=%OUT%\run.log"
 set "FAILED=0"
 set "STAGE=Starting"
@@ -216,14 +217,22 @@ echo The diagnostic ZIP will still be created.
 >> "%LOG%" echo Finished: %DATE% %TIME%
 
 rem Always replace the one ZIP beside this BAT. Never include build directories.
+rem Package logging is kept OUTSIDE the source folder so the ZIP tool never
+rem tries to read a log file that CMD currently has open for redirection.
 if exist "%ZIP%" del /f /q "%ZIP%"
+if exist "%ZIP%.tmp" del /f /q "%ZIP%.tmp"
+if exist "%PACKLOG%" del /f /q "%PACKLOG%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "Compress-Archive -Path '%OUT%\*' -DestinationPath '%ZIP%' -CompressionLevel Optimal -Force" >> "%LOG%" 2>&1
+ "$ErrorActionPreference='Stop'; $src='%OUT%'; $dst='%ZIP%'; $tmp=$dst+'.tmp'; try { try { Compress-Archive -Path (Join-Path $src '*') -DestinationPath $tmp -CompressionLevel Optimal -Force -ErrorAction Stop } catch { Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }; [IO.Compression.ZipFile]::CreateFromDirectory($src,$tmp,[IO.Compression.CompressionLevel]::Optimal,$false) }; if (!(Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -le 0) { throw 'Archive was not created or is empty' }; Move-Item -LiteralPath $tmp -Destination $dst -Force; if (!(Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $dst).Length -le 0) { throw 'Final ZIP is missing or empty' }; Write-Output ('ZIP_CREATED=' + $dst); Write-Output ('ZIP_BYTES=' + (Get-Item -LiteralPath $dst).Length) } catch { Write-Error $_; exit 1 }" > "%PACKLOG%" 2>&1
 if errorlevel 1 (
-  echo ERROR: Could not create results ZIP. See "%LOG%".
+  echo ERROR: Could not create results ZIP. Packaging details:
+  type "%PACKLOG%"
+  >> "%LOG%" echo ZIP packaging failed. See adjacent Box3DExperimentPackaging.log.
   pause
   exit /b 2
 )
+type "%PACKLOG%"
+>> "%LOG%" echo ZIP packaging succeeded: "%ZIP%"
 
 echo.
 echo ============================================================
@@ -234,6 +243,7 @@ if "%FAILED%"=="0" (
 )
 echo.
 echo   ZIP: "%ZIP%"
+for %%F in ("%ZIP%") do echo   Size: %%~zF bytes
 echo ============================================================
 echo.
 echo Please send Box3DExperimentResults.zip back in ChatGPT.
