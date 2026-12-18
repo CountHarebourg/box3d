@@ -255,6 +255,10 @@ int main( int argc, char** argv )
     }
     double total=0; for (double t:times) total+=t;
     std::sort(times.begin(),times.end());
+    size_t middle = times.size() / 2;
+    double medianTime = times[middle];
+    if ( times.size() % 2 == 0 )
+        medianTime = 0.5 * ( times[middle - 1] + times[middle] );
     auto solverStats = b3ExperimentGetArticulatedStats();
 #if defined(BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG)
     const char* backend = "CG";
@@ -268,5 +272,5 @@ int main( int argc, char** argv )
         "\"median_us\":%.9g,\"mean_us\":%.9g,\"p95_us\":%.9g}\n",backend,solverStats.attemptedIslands,solverStats.eligibleIslands,solverStats.solvedIslands,
         solverStats.fallbackIslands,solverStats.totalIterations,solverStats.totalFactorizationSteps,solverStats.maximumRelativeResidual,scene,ratio,copies,workers,steps,speed,int(soft),substeps,int(timing),int(noCCD),peak,
         std::sqrt(sumSq/std::max<size_t>(1,samples)),final,late,peakSpherical,peakRevolute,peakFrame,peakConeViolation,peakTwistViolation,peakHingeMisalignment,peakSpeed,peakEnergy,energy,momentumError,escaped,wallCrossed,
-        times[times.size()/2],total/times.size(),times[(times.size()-1)*95/100]);
+        medianTime,total/times.size(),times[(times.size()-1)*95/100]);
 }
