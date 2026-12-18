@@ -43,6 +43,7 @@ typedef struct b3ExperimentLinearStats
 	int factorizationSteps; // LDLT pivots; zero for CG.
 	int activeSetIterations;
 	int boundedSolveCount;
+	int boundedLinearMaxIterationCount;
 	double maximumKKTViolation;
 	double maximumInnerLinearResidual;
 	double maximumFailedInnerLinearResidual;
