@@ -608,7 +608,7 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			}
 		}
 	}
-	int limitRepairSweeps = hasBranchingBody ? 8 : 4;
+	int limitRepairSweeps = 4;
 	for ( int sweep = 0; sweep < limitRepairSweeps; ++sweep )
 	{
 		for ( int i = 0; i < rowCount; ++i )
