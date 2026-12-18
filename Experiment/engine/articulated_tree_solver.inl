@@ -671,11 +671,42 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		stats.relativeResidual = actualResidual;
 		if ( outputStats != NULL ) *outputStats = stats;
 	}
-	else if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+	else
 	{
+		// Independently check the physical impulses after undoing equilibration.
+		// Measure gradients in equilibrated units, so linear and angular rows
+		// remain comparable even when their effective masses differ greatly.
+		double maxViolation = 0.0, normSquared = 0.0;
+		for ( int i = 0; i < dimension; ++i )
+		{
+			double gradient = -rhs[i];
+			for ( int j = 0; j < dimension; ++j )
+				gradient += (double)matrix[(size_t)i * dimension + j] * solution[j];
+			gradient *= scales[i];
+			double impulse = (double)solution[i] / scales[i];
+			double violation = fabs( gradient );
+			if ( i >= baseDimension )
+			{
+				violation = impulse > 0.0 ? violation : fmax( 0.0, -gradient );
+				violation = fmax( violation, fmax( 0.0, -impulse ) );
+			}
+			if ( !b3ExperimentIsFinite( gradient ) || !b3ExperimentIsFinite( impulse ) )
+			{
+				maxViolation = INFINITY;
+				break;
+			}
+			maxViolation = fmax( maxViolation, violation );
+			normSquared += (double)scaledRhs[i] * scaledRhs[i];
+		}
+		actualResidual = maxViolation / fmax( sqrt( normSquared ), 1.0 );
+		stats.relativeResidual = actualResidual;
+		stats.maximumKKTViolation = fmax( stats.maximumKKTViolation, maxViolation );
 		if ( outputStats != NULL ) *outputStats = stats;
-		if ( residualRejected != NULL ) *residualRejected = true;
-		return false;
+		if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+		{
+			if ( residualRejected != NULL ) *residualRejected = true;
+			return false;
+		}
 	}
 
 	for ( int i = 0; i < dimension; ++i )
