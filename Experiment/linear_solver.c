@@ -147,11 +147,49 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 			return b3_experimentLinearBreakdown;
 		}
 
-		if ( residual <= target )
+		// Recursive CG residuals drift in single precision. Recompute the true
+		// residual periodically, and whenever the recursive residual claims
+		// convergence. Restart the Krylov direction after residual replacement.
+		bool reliableUpdate = ( ( iteration + 1 ) % 32 ) == 0 || residual <= target;
+		if ( reliableUpdate )
 		{
-			b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
-			free( work );
-			return b3_experimentLinearConverged;
+			apply( x, ap, context );
+			for ( int i = 0; i < n; ++i )
+			{
+				if ( !b3ExperimentFinite( ap[i] ) )
+				{
+					b3ExperimentSetStats( stats, iteration + 1, initialResidual, INFINITY );
+					free( work );
+					return b3_experimentLinearBreakdown;
+				}
+				r[i] = b[i] - ap[i];
+			}
+			residual = b3ExperimentNorm( n, r );
+			if ( !b3ExperimentFinite( residual ) )
+			{
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				free( work );
+				return b3_experimentLinearBreakdown;
+			}
+			if ( residual <= target )
+			{
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				free( work );
+				return b3_experimentLinearConverged;
+			}
+			for ( int i = 0; i < n; ++i )
+			{
+				z[i] = inverseDiagonal != NULL ? inverseDiagonal[i] * r[i] : r[i];
+				p[i] = z[i];
+			}
+			rz = b3ExperimentDot( n, r, z );
+			if ( !b3ExperimentFinite( rz ) || rz <= 0.0 )
+			{
+				b3ExperimentSetStats( stats, iteration + 1, initialResidual, residual );
+				free( work );
+				return b3_experimentLinearBreakdown;
+			}
+			continue;
 		}
 
 		for ( int i = 0; i < n; ++i )
