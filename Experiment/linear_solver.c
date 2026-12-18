@@ -538,7 +538,7 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 			if ( active[i] || candidate[i] >= 0.0f ) continue;
 			double denominator = (double)x[i] - candidate[i];
 			double step = denominator > 0.0 ? (double)x[i] / denominator : 0.0;
-			if ( step < alpha )
+			if ( blockingIndex < 0 || step < alpha )
 			{
 				alpha = fmax( 0.0, step );
 				blockingIndex = i;
@@ -549,7 +549,9 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 			for ( int i = 0; i < freeCount; ++i )
 			{
 				int index = freeIndices[i];
-				x[index] = (float)( (double)x[index] + alpha * ( candidate[index] - x[index] ) );
+				double value = (double)x[index] + alpha * ( (double)candidate[index] - x[index] );
+				// Roundoff at simultaneous blocking bounds must not lose feasibility.
+				x[index] = (float)( index >= bilateralCount ? fmax( 0.0, value ) : value );
 			}
 			x[blockingIndex] = 0.0f;
 			active[blockingIndex] = 1;
