@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix8
+echo Runner version: 2026-12-18-fix9
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -17,6 +17,8 @@ set "FAILED=0"
 set "STAGE=Starting"
 rem Set to 1 here to run the longer full differential suite on every launch.
 set "BOX3D_FULL_SUITE=0"
+rem Remove any previous archive now so an interrupted run cannot leave a stale ZIP.
+if exist "%ZIP%" del /f /q "%ZIP%"
 
 echo.
 echo ============================================================
@@ -67,6 +69,7 @@ set "STAGE=Recording tool versions"
   echo.
   echo === Git ===
   git -C "%REPO%" rev-parse --show-toplevel
+  git -C "%REPO%" branch --show-current
   git -C "%REPO%" rev-parse HEAD
   git -C "%REPO%" status --short
 ) >> "%LOG%" 2>&1
@@ -82,7 +85,7 @@ if not exist "%BUILD%" mkdir "%BUILD%"
 
 echo [1/7] Configure native baseline...
 set "STAGE=Configure native baseline"
-cmake -S "%REPO%" -B "%BUILD%\native" -DCMAKE_BUILD_TYPE=Release -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
+cmake -S "%REPO%" -B "%BUILD%\native" -DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 echo [2/7] Build native baseline...
 set "STAGE=Build native baseline"
