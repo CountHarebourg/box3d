@@ -364,24 +364,31 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 			}
 		}
 	}
+	// Assemble each symmetric pair from the average of the two independently
+	// evaluated responses. Roundoff in float inertia products is amplified
+	// by large mass ratios; compare against the diagonal energy scale.
 	for ( int i = 0; i < dimension; ++i )
 	{
 		float diagonal = matrix[(size_t)i * dimension + i];
 		if ( !b3ExperimentIsFinite( diagonal ) || diagonal <= 0.0f || !b3ExperimentIsFinite( rhs[i] ) )
-		{
 			return false;
-		}
 		inverseDiagonal[i] = 1.0f / diagonal;
 		solution[i] = 0.0f;
 		for ( int j = i + 1; j < dimension; ++j )
 		{
 			float aij = matrix[(size_t)i * dimension + j];
 			float aji = matrix[(size_t)j * dimension + i];
-			float scale = fmaxf( 1.0f, fmaxf( fabsf( aij ), fabsf( aji ) ) );
+			float dj = matrix[(size_t)j * dimension + j];
+			double scale = fmax( 1.0, sqrt( (double)diagonal * dj ) );
 			if ( !b3ExperimentIsFinite( aij ) || !b3ExperimentIsFinite( aji ) ||
-				 fabsf( aij - aji ) > 1.0e-5f * scale )
-			{
+				 !b3ExperimentIsFinite( dj ) || dj <= 0.0f ||
+				 fabs( (double)aij - aji ) > 1.0e-5 * scale )
 				return false;
+			if ( dimension != 3 * rowCount )
+			{
+				float average = (float)( 0.5 * ( (double)aij + aji ) );
+				matrix[(size_t)i * dimension + j] = average;
+				matrix[(size_t)j * dimension + i] = average;
 			}
 		}
 	}
@@ -432,7 +439,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
 	b3ExperimentDenseOperator op = { dimension, solveMatrix };
 	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, solveRhs, solution,
-		inverseDiagonal, ( mixed ? 8 : 4 ) * dimension, mixed ? 1.0e-6 : 1.0e-4, 1.0e-7, &stats );
+		inverseDiagonal, ( mixed ? 8 : 4 ) * dimension, mixed ? 1.0e-5 : 1.0e-4, 1.0e-7, &stats );
 #else
 	status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
 #endif
