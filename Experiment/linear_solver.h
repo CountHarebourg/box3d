@@ -39,6 +39,9 @@ typedef struct b3ExperimentLinearStats
 {
 	int iterations; // CG iterations; zero for direct LDLT.
 	int factorizationSteps; // LDLT pivots; zero for CG.
+	int activeSetIterations;
+	int boundedSolveCount;
+	double maximumKKTViolation;
 	double initialResidual;
 	double finalResidual;
 	double relativeResidual; // final residual / max(||b||, 1).
