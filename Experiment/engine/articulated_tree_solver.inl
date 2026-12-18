@@ -805,11 +805,6 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 				rows[i].sim->revoluteJoint.lowerImpulse = newLowerImpulse[i];
 				rows[i].sim->revoluteJoint.upperImpulse = newUpperImpulse[i];
 			}
-			if ( rows[i].sim->revoluteJoint.enableLimit )
-			{
-				rows[i].sim->revoluteJoint.lowerImpulse = lower[i];
-				rows[i].sim->revoluteJoint.upperImpulse = upper[i];
-			}
 		}
 	}
 	for ( int node = 0; node < bodyCount; ++node )
