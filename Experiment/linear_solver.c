@@ -150,7 +150,9 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		// Recursive CG residuals drift in single precision. Recompute the true
 		// residual periodically, and whenever the recursive residual claims
 		// convergence. Restart the Krylov direction after residual replacement.
-		bool reliableUpdate = ( ( iteration + 1 ) % 32 ) == 0 || residual <= target;
+		// Do not truncate a full Krylov cycle for systems larger than 32 rows.
+		int replacementInterval = n > 32 ? n : 32;
+		bool reliableUpdate = ( ( iteration + 1 ) % replacementInterval ) == 0 || residual <= target;
 		if ( reliableUpdate )
 		{
 			apply( x, ap, context );
