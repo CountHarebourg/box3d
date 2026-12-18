@@ -21,11 +21,11 @@ typedef enum b3ExperimentLinearStatus
 
 typedef struct b3ExperimentLinearStats
 {
-	int iterations;
-	int factorizationSteps;
+	int iterations; // CG iterations; zero for direct LDLT.
+	int factorizationSteps; // LDLT pivots; zero for CG.
 	double initialResidual;
 	double finalResidual;
-	double relativeResidual;
+	double relativeResidual; // final residual / max(||b||, 1).
 } b3ExperimentLinearStats;
 
 // Solve A*x=b with Jacobi-preconditioned conjugate gradients.
