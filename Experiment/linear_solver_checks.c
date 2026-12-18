@@ -283,10 +283,14 @@ static int RunExhaustiveReferenceCases( void )
 		if ( c >= 256 ) { b[2] = 0.0f; b[3] = 0.0f; }
 		if ( !ReferenceBounded( a, b, reference ) ) { ++failures; continue; }
 		for ( int backend = 0; backend < 2; ++backend )
+		for ( int warm = 0; warm < 3; ++warm )
 		{
 			float x[N] = { 0 };
-			b3ExperimentLinearStatus status = b3ExperimentSolveBoundedSPD( N, B, a, b, x,
-				(b3ExperimentLinearBackend)backend, 128, NULL );
+			float initial[N];
+			for ( int i = 0; i < N; ++i )
+				initial[i] = warm == 1 ? (float)reference[i] : (float)( ( c + i * 7 ) % 11 - 5 );
+			b3ExperimentLinearStatus status = b3ExperimentSolveBoundedSPDWarm( N, B, a, b, x,
+				(b3ExperimentLinearBackend)backend, 128, NULL, warm ? initial : NULL );
 			bool passed = status == b3_experimentLinearConverged;
 			for ( int i = 0; i < N; ++i )
 			{
@@ -311,10 +315,38 @@ static int RunExhaustiveReferenceCases( void )
 	return failures != 0;
 }
 
+static int RunSparseBoundedCase( b3ExperimentLinearBackend backend )
+{
+	enum { N = 48, B = 32 };
+	float a[N * N] = { 0 }, b[N], x[N], expected[N], initial[N];
+	for ( int i = 0; i < N; ++i )
+	{
+		a[i * N + i] = 4.0f;
+		if ( i > 0 ) a[i * N + i - 1] = -1.0f;
+		if ( i + 1 < N ) a[i * N + i + 1] = -1.0f;
+		expected[i] = i >= B && i % 2 == 0 ? 0.0f : 0.25f * (float)( 1 + i % 5 );
+		initial[i] = 1.0f;
+	}
+	for ( int i = 0; i < N; ++i )
+	{
+		b[i] = 0.0f;
+		for ( int j = 0; j < N; ++j ) b[i] += a[i * N + j] * expected[j];
+		if ( i >= B && expected[i] == 0.0f ) b[i] -= 0.5f;
+	}
+	b3ExperimentLinearStatus status = b3ExperimentSolveBoundedSPDWarm( N, B, a, b, x, backend, 128, NULL, initial );
+	double error = 0.0;
+	for ( int i = 0; i < N; ++i ) error = fmax( error, fabs( x[i] - expected[i] ) );
+	bool passed = status == b3_experimentLinearConverged && error < 5.0e-5;
+	printf( "{\"sparse_bounded_backend\":%d,\"max_error\":%.9g,\"passed\":%s}\n", backend, error, passed ? "true" : "false" );
+	return !passed;
+}
+
 int main( void )
 {
 	const int sizes[] = { 8, 32, 64, 128, 256 };
 	int failed = RunExhaustiveReferenceCases();
+	failed |= RunSparseBoundedCase( b3_experimentBackendCG );
+	failed |= RunSparseBoundedCase( b3_experimentBackendLDLT );
 	failed |= RunBoundedActiveSetCase( b3_experimentBackendCG );
 	failed |= RunBoundedActiveSetCase( b3_experimentBackendLDLT );
 	failed |= RunOppositeBoundRowsCase( b3_experimentBackendCG );
