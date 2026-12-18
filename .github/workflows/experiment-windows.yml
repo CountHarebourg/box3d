@@ -171,8 +171,10 @@ jobs:
             if ($data.solver_attempted_islands -le 0 -or
                 $data.solver_solved_islands -ne $data.solver_attempted_islands -or
                 $data.solver_fallback_islands -ne 0 -or
-                $data.solver_max_relative_residual -gt 2e-4) {
-              $failures += "$backend branching revolute convergence failure"
+                $data.solver_bounded_solve_count -le 0 -or
+                $data.solver_max_relative_residual -gt 2e-4 -or
+                $data.solver_max_kkt_violation -gt 2e-4) {
+              $failures += "$backend branching revolute convergence or bounded-solver coverage failure"
             }
             foreach ($metric in @("peak_stretch", "rms_stretch", "late_stretch", "final_stretch")) {
               if ($data.$metric -gt $baseline.$metric + 0.001) {
