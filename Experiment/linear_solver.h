@@ -22,6 +22,7 @@ typedef enum b3ExperimentLinearStatus
 typedef struct b3ExperimentLinearStats
 {
 	int iterations;
+	int factorizationSteps;
 	double initialResidual;
 	double finalResidual;
 	double relativeResidual;
