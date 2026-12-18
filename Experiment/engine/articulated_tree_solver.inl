@@ -491,7 +491,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 }
 
 static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3ExperimentTreeRow* rows,
-	b3StepContext* context, const float* solution )
+	b3StepContext* context, const float* solution, bool useBias )
 {
 	b3Vec3 newLinearVelocity[b3ExperimentTreeMaxBodies];
 	b3Vec3 newAngularVelocity[b3ExperimentTreeMaxBodies];
@@ -732,7 +732,7 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 		return;
 	}
 
-	if ( !b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution ) )
+	if ( !b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution, useBias ) )
 	{
 		++b3ExperimentTreeStats.commitFallbackIslands;
 		++b3ExperimentTreeStats.fallbackIslands;
