@@ -602,47 +602,63 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	{
 		for ( int i = 0; i < dimension; ++i ) inverseDiagonal[i] = 1.0f / matrix[(size_t)i * dimension + i];
 	}
+	double actualResidual = 0.0;
+	if ( limitCount > 0 )
+	{
+		b3ExperimentBoundedStats boundedStats = { 0 };
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
-	b3ExperimentDenseOperator op = { dimension, solveMatrix };
-	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, solveRhs, solution,
-		inverseDiagonal, ( mixed ? 8 : 4 ) * dimension, mixed ? 1.0e-5 : 1.0e-4, 1.0e-7, &stats );
+		status = b3ExperimentSolveBoundedSPD( dimension, baseDimension, solveMatrix, solveRhs,
+			solution, b3_experimentBackendCG, 8 * limitCount + 32, &boundedStats );
 #else
-	status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
+		status = b3ExperimentSolveBoundedSPD( dimension, baseDimension, solveMatrix, solveRhs,
+			solution, b3_experimentBackendLDLT, 8 * limitCount + 32, &boundedStats );
 #endif
-	for ( int i = 0; i < dimension; ++i ) solution[i] *= scales[i];
-	if ( outputStats != NULL )
-	{
-		*outputStats = stats;
-	}
-	if ( outputStatus != NULL )
-	{
-		*outputStatus = status;
-	}
-	if ( status != b3_experimentLinearConverged || !b3ExperimentIsFinite( stats.finalResidual ) )
-	{
-		return false;
-	}
-
-	// Recompute the residual from the assembled operator; recursive CG residuals
-	// can drift in finite precision, so never commit based on that estimate alone.
-	double actualResidual = b3ExperimentDenseRelativeResidual( dimension, matrix, rhs, solution );
-	if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
-	{
+		stats.iterations = boundedStats.totalCGIterations;
+		stats.factorizationSteps = boundedStats.totalLDLTFactorizationSteps;
+		stats.finalResidual = boundedStats.maximumKKTViolation;
+		double rhsNormSquared = 0.0;
+		for ( int i = 0; i < dimension; ++i )
+			rhsNormSquared += (double)solveRhs[i] * solveRhs[i];
+		actualResidual = boundedStats.maximumKKTViolation / fmax( sqrt( rhsNormSquared ), 1.0 );
 		stats.relativeResidual = actualResidual;
-		if ( outputStats != NULL )
-		{
-			*outputStats = stats;
-		}
-		if ( residualRejected != NULL )
-		{
-			*residualRejected = true;
-		}
-		return false;
 	}
-	stats.relativeResidual = actualResidual;
-	if ( outputStats != NULL )
+	else
 	{
-		*outputStats = stats;
+#if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
+		b3ExperimentDenseOperator op = { dimension, solveMatrix };
+		status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, solveRhs, solution,
+			inverseDiagonal, ( mixed ? 8 : 4 ) * dimension, mixed ? 1.0e-5 : 1.0e-4, 1.0e-7, &stats );
+#else
+		status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
+#endif
+	}
+	for ( int i = 0; i < dimension; ++i ) solution[i] *= scales[i];
+	if ( outputStats != NULL ) *outputStats = stats;
+	if ( outputStatus != NULL ) *outputStatus = status;
+	if ( status != b3_experimentLinearConverged || !b3ExperimentIsFinite( stats.finalResidual ) )
+		return false;
+
+	// Bilateral systems require a small equation residual. Bounded systems
+	// instead require the KKT residual: free-variable stationarity plus
+	// nonnegative multipliers and nonnegative active-bound gradients.
+	if ( limitCount == 0 )
+	{
+		actualResidual = b3ExperimentDenseRelativeResidual( dimension, matrix, rhs, solution );
+		if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+		{
+			stats.relativeResidual = actualResidual;
+			if ( outputStats != NULL ) *outputStats = stats;
+			if ( residualRejected != NULL ) *residualRejected = true;
+			return false;
+		}
+		stats.relativeResidual = actualResidual;
+		if ( outputStats != NULL ) *outputStats = stats;
+	}
+	else if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
+	{
+		if ( outputStats != NULL ) *outputStats = stats;
+		if ( residualRejected != NULL ) *residualRejected = true;
+		return false;
 	}
 
 	for ( int i = 0; i < dimension; ++i )
