@@ -121,3 +121,21 @@ jobs:
             }
           }
           if ($failures.Count -gt 0) { throw ($failures -join "`n") }
+
+      - name: Validate custom softness coverage
+        shell: pwsh
+        run: |
+          foreach ($backend in @("CG", "LDLT")) {
+            $exe = "build/experiment-$($backend.ToLowerInvariant())/bin/Release/experiment_ragdoll_stability.exe"
+            foreach ($scene in @(0, 1)) {
+              $raw = & $exe $scene 10 1 1 360 5 --soft
+              if ($LASTEXITCODE -ne 0) { throw "$backend soft scene $scene failed" }
+              Write-Output "$backend soft scene $scene JSON: $raw"
+              $data = $raw | ConvertFrom-Json
+              if ($data.backend -ne $backend -or $data.solver_attempted_islands -le 0 -or
+                  $data.solver_solved_islands -ne $data.solver_attempted_islands -or
+                  $data.solver_fallback_islands -ne 0 -or $data.solver_max_relative_residual -gt 2e-4) {
+                throw "$backend soft scene $scene coverage or residual failure"
+              }
+            }
+          }
