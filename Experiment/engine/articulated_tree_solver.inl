@@ -386,6 +386,18 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 		}
 	}
 
+	// The hard relaxation pass can be nearly singular for heavy/light
+	// articulated chains. Use a proximal penalty on the incremental mixed
+	// correction, not on the accumulated warm-start impulse. This bounds
+	// amplification of weak modes without changing the spherical path.
+	if ( dimension != 3 * rowCount && !useBias )
+	{
+		for ( int i = 0; i < dimension; ++i )
+		{
+			matrix[(size_t)i * dimension + i] *= 1.02f;
+		}
+	}
+
 	// Mixed linear/angular equations have very different units and diagonal
 	// magnitudes. Equilibrate by congruence, preserving symmetry and the
 	// physical solution. Retain the original system for acceptance checks.
@@ -420,7 +432,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 #if defined( BOX3D_EXPERIMENTAL_JOINT_BACKEND_CG )
 	b3ExperimentDenseOperator op = { dimension, solveMatrix };
 	status = b3ExperimentSolveCG( dimension, b3ExperimentApplyDense, &op, solveRhs, solution,
-		inverseDiagonal, ( mixed ? 16 : 4 ) * dimension, mixed ? 1.0e-6 : 1.0e-4, 1.0e-7, &stats );
+		inverseDiagonal, ( mixed ? 8 : 4 ) * dimension, mixed ? 1.0e-6 : 1.0e-4, 1.0e-7, &stats );
 #else
 	status = b3ExperimentSolveLDLT( dimension, solveMatrix, solveRhs, solution, 1.0e-12, &stats );
 #endif
