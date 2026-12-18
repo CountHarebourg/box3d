@@ -95,11 +95,6 @@ if not exist "!NATIVE_EXE!" (
   echo ERROR: Native benchmark executable missing: !NATIVE_EXE!
   goto :failed
 )
-if not defined NATIVE_EXE (
-  set "STAGE=Locate native benchmark executable"
-  echo ERROR: Could not locate ragdoll_stability executable.
-  goto :failed
-)
 >> "%LOG%" echo Native benchmark: !NATIVE_EXE!
 
 echo [3/7] Configure and build CG...
