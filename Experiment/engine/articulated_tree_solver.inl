@@ -493,6 +493,43 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 			}
 		}
 	}
+	// Regularize the limit rows using the same native softness parameters.
+	// Solve for each accumulated (total) limit impulse y=delta+old, so y>=0
+	// exactly represents the native incremental lower bound delta>=-old.
+	float oldLimits[b3ExperimentTreeMaxDofs] = { 0.0f };
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		if ( rows[i].lowerOffset < 0 ) continue;
+		b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
+		float old[2] = { joint->lowerImpulse, joint->upperImpulse };
+		int offsets[2] = { rows[i].lowerOffset, rows[i].upperOffset };
+		b3Softness softness = rows[i].sim->constraintSoftness;
+		float gamma = useBias ? softness.impulseScale / softness.massScale : 0.0f;
+		if ( !b3ExperimentIsFinite( gamma ) || gamma < 0.0f ) return false;
+		for ( int k = 0; k < 2; ++k )
+		{
+			int offset = offsets[k];
+			float diagonal = matrix[(size_t)offset * dimension + offset];
+			if ( !b3ExperimentIsFinite( old[k] ) || old[k] < 0.0f ||
+				 !b3ExperimentIsFinite( diagonal ) || diagonal <= 0.0f )
+				return false;
+			oldLimits[offset] = old[k];
+			rhs[offset] -= gamma * diagonal * old[k];
+			matrix[(size_t)offset * dimension + offset] *= 1.0f + gamma;
+		}
+	}
+	// Shift the incremental impulse variables by their cached lower bounds.
+	// This transforms delta>=-old into totalImpulse>=0 while preserving every
+	// bilateral/limit cross term in the same coupled objective.
+	for ( int i = 0; i < dimension; ++i )
+	{
+		double shift = 0.0;
+		for ( int j = 0; j < dimension; ++j )
+			shift += (double)matrix[(size_t)i * dimension + j] * oldLimits[j];
+		rhs[i] += (float)shift;
+		if ( !b3ExperimentIsFinite( rhs[i] ) ) return false;
+	}
+
 	// Assemble each symmetric pair from the average of the two independently
 	// evaluated responses. Roundoff in float inertia products is amplified
 	// by large mass ratios; compare against the diagonal energy scale.
@@ -526,9 +563,9 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	// articulated chains. Use a proximal penalty on the incremental mixed
 	// correction, not on the accumulated warm-start impulse. This bounds
 	// amplification of weak modes without changing the spherical path.
-	if ( dimension != 3 * rowCount && !useBias )
+	if ( baseDimension != 3 * rowCount && !useBias )
 	{
-		for ( int i = 0; i < dimension; ++i )
+		for ( int i = 0; i < baseDimension; ++i )
 		{
 			matrix[(size_t)i * dimension + i] *= 1.02f;
 		}
@@ -540,7 +577,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	float scaledMatrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
 	float scaledRhs[b3ExperimentTreeMaxDofs];
 	float scales[b3ExperimentTreeMaxDofs];
-	bool mixed = dimension != 3 * rowCount;
+	bool mixed = baseDimension != 3 * rowCount;
 	for ( int i = 0; i < dimension; ++i )
 	{
 		scales[i] = mixed ? 1.0f / sqrtf( matrix[(size_t)i * dimension + i] ) : 1.0f;
