@@ -401,7 +401,7 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	for ( int i = 0; i < rowCount; ++i )
 	{
 		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
-		rows[i].accumulatedImpulse = b3Add( *rows[i].accumulatedImpulse, impulse );
+		*rows[i].accumulatedImpulse = b3Add( *rows[i].accumulatedImpulse, impulse );
 
 		for ( int endpoint = 0; endpoint < 2; ++endpoint )
 		{
