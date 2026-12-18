@@ -159,3 +159,24 @@ jobs:
               }
             }
           }
+
+      - name: Validate free-pair momentum and energy
+        shell: pwsh
+        run: |
+          foreach ($backend in @("CG", "LDLT")) {
+            $exe = "build/experiment-$($backend.ToLowerInvariant())/bin/Release/experiment_ragdoll_stability.exe"
+            foreach ($ratio in @(1, 10, 100)) {
+              $raw = & $exe 3 $ratio 1 1 360 5
+              if ($LASTEXITCODE -ne 0) { throw "$backend free pair failed" }
+              Write-Output "$backend free pair ratio $ratio JSON: $raw"
+              $data = $raw | ConvertFrom-Json
+              if ($data.backend -ne $backend -or $data.solver_attempted_islands -le 0 -or
+                  $data.solver_solved_islands -ne $data.solver_attempted_islands -or
+                  $data.solver_fallback_islands -ne 0 -or $data.solver_max_relative_residual -gt 2e-4) {
+                throw "$backend free pair coverage or residual failure"
+              }
+              if ($data.momentum_error -gt 0.001 -or $data.peak_energy -gt (0.5 * $ratio * 25 * 1.01)) {
+                throw "$backend free pair momentum or energy regression"
+              }
+            }
+          }
