@@ -540,11 +540,11 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 	// Shift the incremental impulse variables by their cached lower bounds.
 	// This transforms delta>=-old into totalImpulse>=0 while preserving every
 	// bilateral/limit cross term in the same coupled objective.
-	for ( int i = 0; i < dimension; ++i )
+	for ( int i = 0; limitCount > 0 && i < dimension; ++i )
 	{
 		double shift = 0.0;
-		for ( int j = 0; j < dimension; ++j )
-			shift += (double)matrix[(size_t)i * dimension + j] * oldLimits[j];
+		for ( int j = baseDimension; j < dimension; ++j )
+			if ( oldLimits[j] != 0.0f ) shift += (double)matrix[(size_t)i * dimension + j] * oldLimits[j];
 		rhs[i] += (float)shift;
 		if ( !b3ExperimentIsFinite( rhs[i] ) ) return false;
 	}
@@ -564,6 +564,8 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 			float aij = matrix[(size_t)i * dimension + j];
 			float aji = matrix[(size_t)j * dimension + i];
 			float dj = matrix[(size_t)j * dimension + j];
+			// Structurally disconnected rows have no response to validate.
+			if ( aij == 0.0f && aji == 0.0f ) continue;
 			double scale = fmax( 1.0, sqrt( (double)diagonal * dj ) );
 			if ( !b3ExperimentIsFinite( aij ) || !b3ExperimentIsFinite( aji ) ||
 				 !b3ExperimentIsFinite( dj ) || dj <= 0.0f ||
@@ -602,7 +604,7 @@ static bool b3ExperimentSolveTreeSystem( b3StepContext* context, int rowCount, b
 		scales[i] = mixed ? 1.0f / sqrtf( matrix[(size_t)i * dimension + i] ) : 1.0f;
 		scaledRhs[i] = scales[i] * rhs[i];
 	}
-	for ( int i = 0; i < dimension; ++i )
+	for ( int i = 0; mixed && i < dimension; ++i )
 	{
 		for ( int j = i; j < dimension; ++j )
 		{
