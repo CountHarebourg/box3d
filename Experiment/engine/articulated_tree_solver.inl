@@ -133,6 +133,12 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 		}
 
 		b3JointSim* sim = b3GetJointSim( world, joint );
+		// Axial motors and springs have bounded/soft force semantics of their
+		// own. Until they are represented in this coupled matrix, preserve
+		// native behaviour by declining the whole island.
+		if ( joint->type == b3_revoluteJoint &&
+			 ( sim == NULL || sim->revoluteJoint.enableMotor || sim->revoluteJoint.enableSpring ) )
+			return false;
 		// Per-joint diagonal regularization supports distinct finite softness
 		// settings. Keep reaction-threshold side effects on the native path.
 		if ( sim == NULL || !b3ExperimentIsFinite( sim->constraintHertz ) || sim->constraintHertz <= 0.0f ||
