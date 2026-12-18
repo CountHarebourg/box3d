@@ -241,8 +241,11 @@ static void b3ExperimentApplyDense( const float* x, float* y, void* userContext 
 }
 
 static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows, bool useBias,
-	float* solution, b3ExperimentLinearStats* outputStats )
+	float* solution, b3ExperimentLinearStats* outputStats, b3ExperimentLinearStatus* outputStatus,
+	bool* residualRejected )
 {
+	if ( outputStatus != NULL ) *outputStatus = b3_experimentLinearInvalidInput;
+	if ( residualRejected != NULL ) *residualRejected = false;
 	int dimension = 3 * rowCount;
 	float matrix[b3ExperimentTreeMaxDofs * b3ExperimentTreeMaxDofs];
 	float rhs[b3ExperimentTreeMaxDofs];
@@ -352,6 +355,10 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	{
 		*outputStats = stats;
 	}
+	if ( outputStatus != NULL )
+	{
+		*outputStatus = status;
+	}
 	if ( status != b3_experimentLinearConverged || !b3ExperimentIsFinite( stats.finalResidual ) )
 	{
 		return false;
@@ -362,6 +369,15 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	double actualResidual = b3ExperimentDenseRelativeResidual( dimension, matrix, rhs, solution );
 	if ( !b3ExperimentIsFinite( actualResidual ) || actualResidual > 2.0e-4 )
 	{
+		stats.relativeResidual = actualResidual;
+		if ( outputStats != NULL )
+		{
+			*outputStats = stats;
+		}
+		if ( residualRejected != NULL )
+		{
+			*residualRejected = true;
+		}
 		return false;
 	}
 	stats.relativeResidual = actualResidual;
@@ -374,6 +390,7 @@ static bool b3ExperimentSolveTreeSystem( int rowCount, b3ExperimentTreeRow* rows
 	{
 		if ( !b3ExperimentIsFinite( solution[i] ) )
 		{
+			if ( outputStatus != NULL ) *outputStatus = b3_experimentLinearBreakdown;
 			return false;
 		}
 	}
@@ -478,26 +495,49 @@ static void b3ExperimentSolveTreeIsland( b3StepContext* context, const b3Island*
 	int rowCount = 0;
 	if ( !b3ExperimentGatherTree( context, island, rows, &rowCount, useBias ) )
 	{
+		++b3ExperimentTreeStats.gatherFallbackIslands;
 		++b3ExperimentTreeStats.fallbackIslands;
 		return;
 	}
 	++b3ExperimentTreeStats.eligibleIslands;
 	b3ExperimentLinearStats linearStats = { 0 };
-	if ( !b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution, &linearStats ) )
+	b3ExperimentLinearStatus linearStatus = b3_experimentLinearInvalidInput;
+	bool residualRejected = false;
+	bool linearSolved = b3ExperimentSolveTreeSystem( rowCount, rows, useBias, solution, &linearStats,
+		&linearStatus, &residualRejected );
+	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
+	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
+	if ( b3ExperimentIsFinite( linearStats.relativeResidual ) &&
+		 linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
 	{
+		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
+	}
+	if ( !linearSolved )
+	{
+		++b3ExperimentTreeStats.linearSolveFallbackIslands;
+		if ( residualRejected )
+		{
+			++b3ExperimentTreeStats.linearResidualFallbackIslands;
+		}
+		else if ( linearStatus == b3_experimentLinearMaxIterations )
+		{
+			++b3ExperimentTreeStats.linearMaxIterationFallbackIslands;
+		}
+		else if ( linearStatus == b3_experimentLinearBreakdown )
+		{
+			++b3ExperimentTreeStats.linearBreakdownFallbackIslands;
+		}
+		else
+		{
+			++b3ExperimentTreeStats.linearInvalidFallbackIslands;
+		}
 		++b3ExperimentTreeStats.fallbackIslands;
 		return;
 	}
 
-	b3ExperimentTreeStats.totalIterations += (unsigned long long)linearStats.iterations;
-	b3ExperimentTreeStats.totalFactorizationSteps += (unsigned long long)linearStats.factorizationSteps;
-	if ( linearStats.relativeResidual > b3ExperimentTreeStats.maximumRelativeResidual )
-	{
-		b3ExperimentTreeStats.maximumRelativeResidual = linearStats.relativeResidual;
-	}
-
 	if ( !b3ExperimentCommitTreeSolution( rowCount, island->bodies.count, rows, context, solution ) )
 	{
+		++b3ExperimentTreeStats.commitFallbackIslands;
 		++b3ExperimentTreeStats.fallbackIslands;
 		return;
 	}
