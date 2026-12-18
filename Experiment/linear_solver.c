@@ -555,8 +555,8 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 		{
 			double value = -b[i];
 			for ( int j = 0; j < n; ++j ) value += (double)matrix[(size_t)i * n + j] * x[j];
+			if ( !b3ExperimentFinite( value ) || fabs( value ) > FLT_MAX ) goto invalid_input;
 			gradient[i] = (float)value;
-			if ( !b3ExperimentFinite( value ) ) goto invalid_input;
 		}
 
 		int releaseIndex = -1;
