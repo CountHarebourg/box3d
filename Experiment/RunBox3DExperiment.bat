@@ -6,12 +6,12 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix2
-for %%I in ("%EXP%..") do set "REPO=%%~fI"
-set "BUILD=%EXP%_build"
-set "OUT=%EXP%Box3DExperimentResults"
-set "ZIP=%EXP%Box3DExperimentResults.zip"
-set "PACKLOG=%EXP%Box3DExperimentPackaging.log"
+echo Runner version: 2026-12-18-fix3
+for %%I in ("%EXP%\..") do set "REPO=%%~fI"
+set "BUILD=%EXP%\_build"
+set "OUT=%EXP%\Box3DExperimentResults"
+set "ZIP=%EXP%\Box3DExperimentResults.zip"
+set "PACKLOG=%EXP%\Box3DExperimentPackaging.log"
 set "LOG=%OUT%\run.log"
 set "FAILED=0"
 set "STAGE=Starting"
@@ -229,7 +229,7 @@ if exist "%ZIP%" del /f /q "%ZIP%"
 if exist "%ZIP%.tmp" del /f /q "%ZIP%.tmp"
 if exist "%PACKLOG%" del /f /q "%PACKLOG%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "$ErrorActionPreference='Stop'; $src='%OUT%'; $dst='%ZIP%'; $tmp=[IO.Path]::ChangeExtension($dst,'tmp.zip'); try { Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }; [IO.Compression.ZipFile]::CreateFromDirectory($src,$tmp,[IO.Compression.CompressionLevel]::Optimal,$false); if (!(Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -le 0) { throw 'Temporary ZIP was not created or is empty' }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Move-Item -LiteralPath $tmp -Destination $dst -Force; if (!(Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $dst).Length -le 0) { throw 'Final ZIP is missing or empty' }; Write-Output ('ZIP_CREATED=' + $dst); Write-Output ('ZIP_BYTES=' + (Get-Item -LiteralPath $dst).Length) } catch { Write-Error $_; exit 1 }" > "%PACKLOG%" 2>&1
+ "$ErrorActionPreference='Stop'; $src='%OUT%'; $dst='%ZIP%'; $tmp=[IO.Path]::ChangeExtension($dst,'tmp.zip'); try { Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }; [IO.Compression.ZipFile]::CreateFromDirectory($src,$tmp,[IO.Compression.CompressionLevel]::Optimal,$false); if (!(Test-Path -LiteralPath $tmp)) { throw 'Temporary ZIP was not created' }; $tmpInfo=Get-Item -LiteralPath $tmp; if ($tmpInfo.Length -le 0) { throw 'Temporary ZIP is empty' }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Move-Item -LiteralPath $tmp -Destination $dst -Force; if (!(Test-Path -LiteralPath $dst)) { throw 'Final ZIP is missing' }; $finalInfo=Get-Item -LiteralPath $dst; if ($finalInfo.Length -le 0) { throw 'Final ZIP is empty' }; Write-Output ('ZIP_CREATED=' + $dst); Write-Output ('ZIP_BYTES=' + (Get-Item -LiteralPath $dst).Length) } catch { Write-Error $_; exit 1 }" > "%PACKLOG%" 2>&1
 if errorlevel 1 (
   echo ERROR: Could not create results ZIP. Packaging details:
   type "%PACKLOG%"
