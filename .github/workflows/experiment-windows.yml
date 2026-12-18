@@ -93,7 +93,7 @@ jobs:
               $baseline = $nativeResults[$scene]
               foreach ($metric in @("peak_stretch", "rms_stretch", "late_stretch", "final_stretch")) {
                 if ($data.$metric -gt $baseline.$metric + 0.001) {
-                  $failures += "$($case.backend) scene $scene regressed $metric: native=$($baseline.$metric), candidate=$($data.$metric)"
+                  $failures += "$($case.backend) scene $scene regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
                 }
               }
               foreach ($metric in @("peak_cone_violation_rad", "peak_twist_violation_rad", "peak_hinge_misalignment_rad")) {
