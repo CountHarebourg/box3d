@@ -431,6 +431,13 @@ static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float*
 		if ( b3ExperimentFinite( linearStats.relativeResidual ) &&
 			 linearStats.relativeResidual > stats->maximumLinearResidual )
 			stats->maximumLinearResidual = linearStats.relativeResidual;
+		if ( status == b3_experimentLinearMaxIterations )
+		{
+			++stats->linearMaxIterationCount;
+			if ( b3ExperimentFinite( linearStats.relativeResidual ) &&
+				 linearStats.relativeResidual > stats->maximumFailedLinearResidual )
+				stats->maximumFailedLinearResidual = linearStats.relativeResidual;
+		}
 	}
 	return status;
 }
