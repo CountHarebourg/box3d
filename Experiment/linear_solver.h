@@ -45,6 +45,7 @@ typedef struct b3ExperimentLinearStats
 	int boundedSolveCount;
 	double maximumKKTViolation;
 	double maximumInnerLinearResidual;
+	double maximumFailedInnerLinearResidual;
 	double initialResidual;
 	double finalResidual;
 	double relativeResidual; // final residual / max(||b||, 1).
