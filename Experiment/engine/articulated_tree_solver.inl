@@ -68,15 +68,31 @@ static bool b3ExperimentIsFiniteVec3( b3Vec3 value )
 		b3ExperimentIsFinite( value.z );
 }
 
+// Generalized scalar Jacobian response. Linear and angular directions
+// are separate so pure angular constraint rows can use the same operator.
+static float b3ExperimentJacobianResponse( b3Vec3 linearI, b3Vec3 angularI,
+	b3Vec3 linearJ, b3Vec3 angularJ, float inverseMass, b3Matrix3 inverseInertia )
+{
+	return inverseMass * b3Dot( linearI, linearJ ) +
+		b3Dot( angularI, b3MulMV( inverseInertia, angularJ ) );
+}
+
 static b3Matrix3 b3ExperimentTreeResponse( b3Vec3 ri, b3Vec3 rj, float inverseMass, b3Matrix3 inverseInertia )
 {
+	const b3Vec3 axes[3] = { b3Vec3_axisX, b3Vec3_axisY, b3Vec3_axisZ };
 	b3Matrix3 response;
-	response.cx = b3Add( b3MulSV( inverseMass, b3Vec3_axisX ),
-		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisX ) ), ri ) );
-	response.cy = b3Add( b3MulSV( inverseMass, b3Vec3_axisY ),
-		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisY ) ), ri ) );
-	response.cz = b3Add( b3MulSV( inverseMass, b3Vec3_axisZ ),
-		b3Cross( b3MulMV( inverseInertia, b3Cross( rj, b3Vec3_axisZ ) ), ri ) );
+	b3Vec3* columns[3] = { &response.cx, &response.cy, &response.cz };
+	for ( int j = 0; j < 3; ++j )
+	{
+		b3Vec3 angularJ = b3Cross( rj, axes[j] );
+		float values[3];
+		for ( int i = 0; i < 3; ++i )
+		{
+			values[i] = b3ExperimentJacobianResponse( axes[i], b3Cross( ri, axes[i] ),
+				axes[j], angularJ, inverseMass, inverseInertia );
+		}
+		*columns[j] = (b3Vec3){ values[0], values[1], values[2] };
+	}
 	return response;
 }
 
