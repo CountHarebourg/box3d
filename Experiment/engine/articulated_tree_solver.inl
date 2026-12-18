@@ -577,6 +577,58 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		}
 	}
 
+	// Project native twist limits on the provisional coupled velocities.
+	// Keep the limit caches transactional as well. This is a split
+	// projection reference, not yet a monolithic bounded solve.
+	float lower[b3ExperimentTreeMaxJoints] = { 0 };
+	float upper[b3ExperimentTreeMaxJoints] = { 0 };
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		if ( rows[i].dofs != 5 || !rows[i].sim->revoluteJoint.enableLimit ) continue;
+		b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
+		lower[i] = joint->lowerImpulse;
+		upper[i] = joint->upperImpulse;
+		if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
+			 lower[i] < 0.0f || upper[i] < 0.0f ) return false;
+	}
+	for ( int sweep = 0; sweep < 4; ++sweep )
+	{
+		for ( int i = 0; i < rowCount; ++i )
+		{
+			if ( rows[i].dofs != 5 || !rows[i].sim->revoluteJoint.enableLimit ) continue;
+			b3RevoluteJoint* joint = &rows[i].sim->revoluteJoint;
+			int a = rows[i].index[0] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[0];
+			int b = rows[i].index[1] == B3_NULL_INDEX ? -1 : rows[i].islandIndex[1];
+			b3Quat qa = a < 0 ? joint->frameA.q : b3MulQuat( bodyStates[a]->deltaRotation, joint->frameA.q );
+			b3Quat qb = b < 0 ? joint->frameB.q : b3MulQuat( bodyStates[b]->deltaRotation, joint->frameB.q );
+			if ( b3DotQuat( qa, qb ) < 0.0f ) qb = b3NegateQuat( qb );
+			float angle = b3GetTwistAngle( b3InvMulQuat( qa, qb ) );
+			b3Vec3 axis = joint->rotationAxisZ;
+			b3Vec3 ga = a < 0 ? b3Vec3_zero : b3MulMV( rows[i].inverseInertia[0], axis );
+			b3Vec3 gb = b < 0 ? b3Vec3_zero : b3MulMV( rows[i].inverseInertia[1], axis );
+			float k = b3Dot( axis, b3Add( ga, gb ) );
+			if ( !b3ExperimentIsFinite( k ) || k <= 0.0f || !b3ExperimentIsFinite( angle ) ) return false;
+			b3Vec3 wa = a < 0 ? b3Vec3_zero : newAngularVelocity[a];
+			b3Vec3 wb = b < 0 ? b3Vec3_zero : newAngularVelocity[b];
+			float speed = b3Dot( b3Sub( wb, wa ), axis );
+			// Only prevent additional outward motion here; native bias
+			// already handles penetration of the angular interval.
+			float loBias = fmaxf( angle - joint->lowerAngle, 0.0f ) * context->inv_h;
+			float hiBias = fmaxf( joint->upperAngle - angle, 0.0f ) * context->inv_h;
+			float dl = fmaxf( -( speed + loBias ) / k, -lower[i] );
+			lower[i] += dl;
+			speed += k * dl;
+			float du = fmaxf( ( speed - hiBias ) / k, -upper[i] );
+			upper[i] += du;
+			float impulse = dl - du;
+			if ( a >= 0 ) newAngularVelocity[a] = b3MulSub( newAngularVelocity[a], impulse, ga );
+			if ( b >= 0 ) newAngularVelocity[b] = b3MulAdd( newAngularVelocity[b], impulse, gb );
+			if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
+				 ( a >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[a] ) ) ||
+				 ( b >= 0 && !b3ExperimentIsFiniteVec3( newAngularVelocity[b] ) ) ) return false;
+		}
+	}
+
 	// All outputs are now known finite; commit the complete coupled update.
 	for ( int i = 0; i < rowCount; ++i )
 	{
@@ -586,6 +638,11 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 			*rows[i].angularImpulse = newAngularImpulse[i];
 			rows[i].sim->revoluteJoint.perpAxisX = rows[i].angularAxis[0];
 			rows[i].sim->revoluteJoint.perpAxisY = rows[i].angularAxis[1];
+			if ( rows[i].sim->revoluteJoint.enableLimit )
+			{
+				rows[i].sim->revoluteJoint.lowerImpulse = lower[i];
+				rows[i].sim->revoluteJoint.upperImpulse = upper[i];
+			}
 		}
 	}
 	for ( int node = 0; node < bodyCount; ++node )
