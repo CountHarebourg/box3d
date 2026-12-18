@@ -160,6 +160,42 @@ jobs:
             }
           }
 
+      - name: Differential physics test for branching revolute trees
+        shell: pwsh
+        run: |
+          $nativeExe = "build/native/bin/Release/ragdoll_stability.exe"
+          if (-not (Test-Path $nativeExe)) { $nativeExe = "build/native/bin/ragdoll_stability.exe" }
+          $raw = & $nativeExe 5 100 1 1 360 5
+          if ($LASTEXITCODE -ne 0) { throw "Native branching revolute reference failed" }
+          $baseline = $raw | ConvertFrom-Json
+          Write-Output "NATIVE branching revolute JSON: $raw"
+          foreach ($backend in @("CG", "LDLT")) {
+            $exe = "build/experiment-$($backend.ToLowerInvariant())/bin/Release/experiment_ragdoll_stability.exe"
+            $raw = & $exe 5 100 1 1 360 5
+            if ($LASTEXITCODE -ne 0) { throw "$backend branching revolute differential run failed" }
+            $data = $raw | ConvertFrom-Json
+            Write-Output "$backend branching revolute JSON: $raw"
+            if ($data.solver_attempted_islands -le 0 -or
+                $data.solver_solved_islands -ne $data.solver_attempted_islands -or
+                $data.solver_fallback_islands -ne 0 -or
+                $data.solver_max_relative_residual -gt 2e-4) {
+              throw "$backend branching revolute convergence failure"
+            }
+            foreach ($metric in @("peak_stretch", "rms_stretch", "late_stretch", "final_stretch")) {
+              if ($data.$metric -gt $baseline.$metric + 0.001) {
+                throw "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
+              }
+            }
+            foreach ($metric in @("peak_twist_violation_rad", "peak_hinge_misalignment_rad")) {
+              if ($data.$metric -gt $baseline.$metric + 0.01) {
+                throw "$backend branching tree regressed ${metric}: native=$($baseline.$metric), candidate=$($data.$metric)"
+              }
+            }
+            if ($data.peak_speed -gt $baseline.peak_speed * 1.01 + 0.01) {
+              throw "$backend branching tree peak speed regression"
+            }
+          }
+
       - name: Validate free-pair momentum and energy
         shell: pwsh
         run: |
