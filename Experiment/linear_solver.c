@@ -423,6 +423,30 @@ static void b3ExperimentApplySparseMatrix( const float* x, float* y, void* conte
 	}
 }
 
+typedef struct b3ExperimentProjectedContext
+{
+	const b3ExperimentSparseApplyContext* full;
+	const int* freeIndices;
+	const int* freeMap;
+	int count;
+} b3ExperimentProjectedContext;
+
+static void b3ExperimentApplyProjectedMatrix( const float* x, float* y, void* opaque )
+{
+	const b3ExperimentProjectedContext* p = opaque;
+	for ( int i = 0; i < p->count; ++i )
+	{
+		int row = p->freeIndices[i];
+		double sum = 0.0;
+		for ( int k = p->full->offsets[row]; k < p->full->offsets[row + 1]; ++k )
+		{
+			int j = p->freeMap[p->full->columns[k]];
+			if ( j >= 0 ) sum += (double)p->full->values[k] * x[j];
+		}
+		y[i] = (float)sum;
+	}
+}
+
 static b3ExperimentLinearStatus b3ExperimentSolveReducedSPD( int n, const float* matrix,
 	const float* rhs, float* solution, b3ExperimentLinearBackend backend,
 	b3ExperimentBoundedStats* stats )
@@ -537,6 +561,14 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 		return b3_experimentLinearOutOfMemory;
 	}
 
+	int* offsets = NULL;
+	int* columns = NULL;
+	float* values = NULL;
+	int* freeMap = NULL;
+	float* preconditioner = NULL;
+	bool projected = false;
+	b3ExperimentSparseApplyContext full = { 0 };
+	size_t nonzeros = 0;
 	double matrixScale = 0.0, rhsNormSquared = 0.0;
 	for ( int i = 0; i < n; ++i )
 	{
@@ -556,12 +588,39 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 				 fabs( aij - aji ) > 1.0e-5 * fmax( 1.0, fmax( fabs( aij ), fabs( aji ) ) ) )
 				goto invalid_input;
 			matrixScale = fmax( matrixScale, fabs( aij ) );
+			if ( aij != 0.0 ) ++nonzeros;
 		}
 	}
 	if ( matrixScale <= DBL_MIN ) goto invalid_input;
 	for ( int i = 0; i < n; ++i )
 	{
 		if ( matrix[(size_t)i * n + i] <= 0.0f ) goto invalid_input;
+	}
+	if ( backend == b3_experimentBackendCG && n >= 16 && nonzeros <= matrixCount / 2 && nonzeros <= INT_MAX )
+	{
+		offsets = malloc( ( (size_t)n + 1 ) * sizeof( int ) );
+		columns = malloc( nonzeros * sizeof( int ) );
+		values = malloc( nonzeros * sizeof( float ) );
+		freeMap = malloc( (size_t)n * sizeof( int ) );
+		preconditioner = malloc( (size_t)n * sizeof( float ) );
+		projected = offsets && columns && values && freeMap && preconditioner;
+		if ( projected )
+		{
+			int k = 0;
+			for ( int i = 0; i < n; ++i )
+			{
+				offsets[i] = k;
+				for ( int j = 0; j < n; ++j )
+				{
+					float value = matrix[(size_t)i * n + j];
+					if ( value == 0.0f ) continue;
+					columns[k] = j;
+					values[k++] = value;
+				}
+			}
+			offsets[n] = k;
+			full = (b3ExperimentSparseApplyContext){ n, offsets, columns, values };
+		}
 	}
 	double rhsNorm = sqrt( rhsNormSquared );
 	double kktTolerance = 2.0e-6 * fmax( 1.0, rhsNorm );
@@ -584,11 +643,39 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 				int sourceI = freeIndices[i];
 				reducedRhs[i] = b[sourceI];
 				reducedSolution[i] = x[sourceI];
-				for ( int j = 0; j < freeCount; ++j )
+				for ( int j = 0; !projected && j < freeCount; ++j )
 					reducedMatrix[(size_t)i * freeCount + j] =
 						matrix[(size_t)sourceI * n + freeIndices[j]];
 			}
-			b3ExperimentLinearStatus solveStatus = b3ExperimentSolveReducedSPD(
+			b3ExperimentLinearStatus solveStatus;
+			if ( projected )
+			{
+				for ( int i = 0; i < n; ++i ) freeMap[i] = -1;
+				for ( int i = 0; i < freeCount; ++i )
+				{
+					int row = freeIndices[i];
+					freeMap[row] = i;
+					preconditioner[i] = 1.0f / matrix[(size_t)row * n + row];
+				}
+				b3ExperimentProjectedContext p = { &full, freeIndices, freeMap, freeCount };
+				b3ExperimentLinearStats ls = { 0 };
+				solveStatus = b3ExperimentSolveCG( freeCount, b3ExperimentApplyProjectedMatrix, &p,
+					reducedRhs, reducedSolution, preconditioner, 16 * freeCount, 2.0e-6, 2.0e-6, &ls );
+				if ( stats )
+				{
+					++stats->linearSolveCount;
+					stats->totalCGIterations += ls.iterations;
+					if ( b3ExperimentFinite( ls.relativeResidual ) )
+						stats->maximumLinearResidual = fmax( stats->maximumLinearResidual, ls.relativeResidual );
+					if ( solveStatus == b3_experimentLinearMaxIterations )
+					{
+						++stats->linearMaxIterationCount;
+						if ( b3ExperimentFinite( ls.relativeResidual ) )
+							stats->maximumFailedLinearResidual = fmax( stats->maximumFailedLinearResidual, ls.relativeResidual );
+					}
+				}
+			}
+			else solveStatus = b3ExperimentSolveReducedSPD(
 				freeCount, reducedMatrix, reducedRhs, reducedSolution, backend, stats );
 			if ( solveStatus != b3_experimentLinearConverged )
 			{
@@ -683,6 +770,7 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 invalid_input:
 	result = b3_experimentLinearInvalidInput;
 cleanup:
+	free( offsets ); free( columns ); free( values ); free( freeMap ); free( preconditioner );
 	free( reducedMatrix ); free( reducedRhs ); free( reducedSolution );
 	free( candidate ); free( gradient ); free( freeIndices ); free( active );
 	return (b3ExperimentLinearStatus)result;
