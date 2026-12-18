@@ -393,6 +393,10 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 	// an island with only some of its coupled impulses applied.
 	for ( int i = 0; i < rowCount; ++i )
 	{
+		if ( rows[i].accumulatedImpulse == NULL )
+		{
+			return false;
+		}
 		b3Vec3 impulse = { solution[3 * i], solution[3 * i + 1], solution[3 * i + 2] };
 		b3Vec3 oldImpulse = *rows[i].accumulatedImpulse;
 		newAccumulatedImpulse[i] = b3Add( oldImpulse, impulse );
