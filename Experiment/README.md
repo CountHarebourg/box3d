@@ -56,8 +56,10 @@ two joints. It never writes partial impulses when assembly or the linear solve
 fails.
 
 The benchmark JSON reports the selected backend, attempted / eligible /
-solved / fallback island counts, total CG iterations, and maximum reported
-relative residual. A low linear residual alone is not a physics pass:
+solved / fallback solve-pass counts, CG iterations, LDLᵀ factorization steps,
+and maximum measured relative residual. The iteration and factorization
+counters are intentionally separate and must not be compared as if they were
+the same unit. A low linear residual alone is not a physics pass:
 ragdoll stretch, angular violations, escapes, energy invariants and paired
 timing still matter.
 
@@ -92,7 +94,9 @@ cmake --build build/experiment-ldlt --config Release --parallel
 
 The humanoid impact scene contains contacts, so it is deliberately routed
 through native fallback in this first adapter. The contact-free spherical and
-revolute chain scenes are the initial adapter validation workloads.
+revolute chain scenes are the initial adapter validation workloads. The current
+tree eligibility rule permits at most one static-body attachment (not a
+branching fixed root); a tree with no static attachment is also allowed.
 
 ## Compare against native
 
@@ -106,12 +110,17 @@ cmake --build build/native --config Release --target ragdoll_stability --paralle
 Compare physics and timing against the native executable:
 
 ```sh
-python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-cg/bin/experiment_ragdoll_stability --output build/experiment-cg/ragdoll-cg.json
-python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-ldlt/bin/experiment_ragdoll_stability --output build/experiment-ldlt/ragdoll-ldlt.json
+python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-cg/bin/experiment_ragdoll_stability --expect-backend CG --output build/experiment-cg/ragdoll-cg.json
+python Experiment/compare_ragdoll_stability.py build/native/bin/ragdoll_stability build/experiment-ldlt/bin/experiment_ragdoll_stability --expect-backend LDLT --output build/experiment-ldlt/ragdoll-ldlt.json
 ```
 
-The comparator also fails chain accuracy cases if the adapter never solves an
-eligible island or if any chain island falls back. Use the same compiler,
+The fast BAT validates backend identity, requires successful adapter coverage
+for both chain types, rejects unexpected chain fallbacks, and checks the
+reported residual. Both standalone numerical test suites run even if one
+fails; ragdoll smoke tests are skipped until both pass. The numerical unit
+test uses a better-conditioned SPD chain matrix and high-resolution timing;
+CG periodically replaces its recursive residual with a true residual and
+restarts to prevent false convergence. Use the same compiler,
 Release configuration, machine and run conditions for paired timing. Do not
 use the humanoid contact case to claim adapter coverage:
 its fallback is intentional until a contact-coupled system is implemented.
