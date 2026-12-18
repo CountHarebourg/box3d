@@ -6,7 +6,7 @@ rem This file lives in Experiment\. The repository root is its parent.
 rem Strip the trailing slash: a quoted path ending in backslash can escape
 rem the closing quote in Windows command-line parsing (notably cmake -S).
 for %%I in ("%~dp0.") do set "EXP=%%~fI"
-echo Runner version: 2026-12-18-fix4
+echo Runner version: 2026-12-18-fix5
 for %%I in ("%EXP%\..") do set "REPO=%%~fI"
 set "BUILD=%EXP%\_build"
 set "OUT=%EXP%\Box3DExperimentResults"
@@ -120,36 +120,37 @@ set "STAGE=Build LDLT"
 cmake --build "%BUILD%\ldlt" --config Release --parallel >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
-set "CG_EXE="
-set "LDLT_EXE="
-set "CG_CHECK="
-set "LDLT_CHECK="
-for /r "%BUILD%\cg" %%F in (experiment_ragdoll_stability.exe) do set "CG_EXE=%%F"
-for /r "%BUILD%\ldlt" %%F in (experiment_ragdoll_stability.exe) do set "LDLT_EXE=%%F"
-for /r "%BUILD%\cg" %%F in (experiment_linear_solver_checks.exe) do set "CG_CHECK=%%F"
-for /r "%BUILD%\ldlt" %%F in (experiment_linear_solver_checks.exe) do set "LDLT_CHECK=%%F"
-if not defined CG_EXE (
+rem Multi-config Visual Studio generators place Release executables in bin\Release.
+rem Do not recursively search: CMake's ZERO_CHECK target also contains stale
+rem files with the same executable names and must never be launched.
+set "CG_EXE=%BUILD%\cg\bin\Release\experiment_ragdoll_stability.exe"
+set "LDLT_EXE=%BUILD%\ldlt\bin\Release\experiment_ragdoll_stability.exe"
+set "CG_CHECK=%BUILD%\cg\bin\Release\experiment_linear_solver_checks.exe"
+set "LDLT_CHECK=%BUILD%\ldlt\bin\Release\experiment_linear_solver_checks.exe"
+if not exist "!CG_EXE!" (
   set "STAGE=Locate CG benchmark"
-  echo ERROR: CG benchmark executable missing.
+  echo ERROR: CG benchmark executable missing: !CG_EXE!
   goto :failed
 )
-if not defined LDLT_EXE (
+if not exist "!LDLT_EXE!" (
   set "STAGE=Locate LDLT benchmark"
-  echo ERROR: LDLT benchmark executable missing.
+  echo ERROR: LDLT benchmark executable missing: !LDLT_EXE!
   goto :failed
 )
-if not defined CG_CHECK (
+if not exist "!CG_CHECK!" (
   set "STAGE=Locate CG numerical checks"
-  echo ERROR: CG numerical check executable missing.
+  echo ERROR: CG numerical check executable missing: !CG_CHECK!
   goto :failed
 )
-if not defined LDLT_CHECK (
+if not exist "!LDLT_CHECK!" (
   set "STAGE=Locate LDLT numerical checks"
-  echo ERROR: LDLT numerical check executable missing.
+  echo ERROR: LDLT numerical check executable missing: !LDLT_CHECK!
   goto :failed
 )
 >> "%LOG%" echo CG benchmark: !CG_EXE!
 >> "%LOG%" echo LDLT benchmark: !LDLT_EXE!
+>> "%LOG%" echo CG numerical checks: !CG_CHECK!
+>> "%LOG%" echo LDLT numerical checks: !LDLT_CHECK!
 
 echo [5/7] Run numerical solver checks...
 set "STAGE=CG numerical checks"
