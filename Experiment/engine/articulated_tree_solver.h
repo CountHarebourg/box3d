@@ -12,6 +12,13 @@ typedef struct b3ExperimentArticulatedStats
 	unsigned long long eligibleIslands;
 	unsigned long long solvedIslands;
 	unsigned long long fallbackIslands;
+	unsigned long long gatherFallbackIslands;
+	unsigned long long linearSolveFallbackIslands;
+	unsigned long long linearMaxIterationFallbackIslands;
+	unsigned long long linearBreakdownFallbackIslands;
+	unsigned long long linearResidualFallbackIslands;
+	unsigned long long linearInvalidFallbackIslands;
+	unsigned long long commitFallbackIslands;
 	unsigned long long totalIterations;
 	unsigned long long totalFactorizationSteps;
 	double maximumRelativeResidual;
