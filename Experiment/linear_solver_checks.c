@@ -130,10 +130,45 @@ static int RunCase( int n )
 	return passed ? 0 : 1;
 }
 
+static int RunBoundedActiveSetCase( b3ExperimentLinearBackend backend )
+{
+	// The exact solution has one active lower bound: x1=0, while x0 is
+	// bilateral and x2 remains positive. Off-diagonal terms make this a
+	// genuinely coupled complementarity problem, not a clamp-only test.
+	const float matrix[9] = {
+		2.0f, 1.0f, 1.0f,
+		1.0f, 2.0f, 0.5f,
+		1.0f, 0.5f, 2.0f
+	};
+	const float rhs[3] = { 1.0f, -2.0f, 3.0f };
+	float solution[3] = { 0.0f, 0.0f, 0.0f };
+	b3ExperimentBoundedStats stats = { 0 };
+	b3ExperimentLinearStatus status = b3ExperimentSolveBoundedSPD(
+		3, 1, matrix, rhs, solution, backend, 32, &stats );
+	double g0 = 2.0 * solution[0] + solution[1] + solution[2] - rhs[0];
+	double g1 = solution[0] + 2.0 * solution[1] + 0.5 * solution[2] - rhs[1];
+	double g2 = solution[0] + 0.5 * solution[1] + 2.0 * solution[2] - rhs[2];
+	bool passed = status == b3_experimentLinearConverged &&
+		fabs( solution[0] + 1.0 / 3.0 ) < 2.0e-5 &&
+		fabs( solution[1] ) < 1.0e-7 &&
+		fabs( solution[2] - 5.0 / 3.0 ) < 2.0e-5 &&
+		fabs( g0 ) < 2.0e-5 && g1 >= -2.0e-5 &&
+		fabs( g2 ) < 2.0e-5 && solution[1] >= 0.0f &&
+		stats.activeSetIterations > 0 && stats.maximumKKTViolation < 2.0e-5;
+	printf( "{\"bounded_backend\":\"%s\",\"status\":%d,\"x\":[%.9g,%.9g,%.9g],"
+		"\"gradient\":[%.9g,%.9g,%.9g],\"active_iterations\":%d,"
+		"\"kkt_violation\":%.9g,\"passed\":%s}\n",
+		backend == b3_experimentBackendCG ? "CG" : "LDLT", status,
+		solution[0], solution[1], solution[2], g0, g1, g2,
+		stats.activeSetIterations, stats.maximumKKTViolation, passed ? "true" : "false" );
+	return passed ? 0 : 1;
+}
+
 int main( void )
 {
 	const int sizes[] = { 8, 32, 64, 128, 256 };
-	int failed = 0;
+	int failed = RunBoundedActiveSetCase( b3_experimentBackendCG );
+	failed |= RunBoundedActiveSetCase( b3_experimentBackendLDLT );
 	for ( size_t i = 0; i < sizeof( sizes ) / sizeof( sizes[0] ); ++i )
 	{
 		failed |= RunCase( sizes[i] );
