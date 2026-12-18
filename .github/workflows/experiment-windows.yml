@@ -1,0 +1,79 @@
+name: Experimental articulated solver (Windows)
+
+on:
+  push:
+    branches:
+      - experiment/cg-ldlt-joint-backend
+    paths:
+      - "Experiment/**"
+      - "src/**"
+      - "shared/**"
+      - ".github/workflows/experiment-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msvc-release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Configure and build native reference
+        shell: pwsh
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DBOX3D_VALIDATE=ON -DBOX3D_BENCHMARKS=ON -DBOX3D_SAMPLES=OFF -DBOX3D_UNIT_TESTS=OFF -DBOX3D_DOCS=OFF
+          if ($LASTEXITCODE -ne 0) { throw "Native configure failed" }
+          cmake --build build/native --config Release --target ragdoll_stability --parallel
+          if ($LASTEXITCODE -ne 0) { throw "Native build failed" }
+
+      - name: Configure and build CG
+        shell: pwsh
+        run: |
+          cmake -S Experiment -B build/experiment-cg -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=CG
+          if ($LASTEXITCODE -ne 0) { throw "CG configure failed" }
+          cmake --build build/experiment-cg --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "CG build failed" }
+
+      - name: Configure and build LDLT
+        shell: pwsh
+        run: |
+          cmake -S Experiment -B build/experiment-ldlt -DCMAKE_BUILD_TYPE=Release -DBOX3D_COMPILE_WARNING_AS_ERROR=ON -DBOX3D_EXPERIMENTAL_JOINT_BACKEND=LDLT
+          if ($LASTEXITCODE -ne 0) { throw "LDLT configure failed" }
+          cmake --build build/experiment-ldlt --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "LDLT build failed" }
+
+      - name: Run both numerical suites
+        shell: pwsh
+        run: |
+          & build/experiment-cg/bin/Release/experiment_linear_solver_checks.exe
+          if ($LASTEXITCODE -ne 0) { throw "CG numerical checks failed" }
+          & build/experiment-ldlt/bin/Release/experiment_linear_solver_checks.exe
+          if ($LASTEXITCODE -ne 0) { throw "LDLT numerical checks failed" }
+
+      - name: Run articulated chain smoke tests
+        shell: pwsh
+        run: |
+          $cases = @(
+            @{ exe = "build/experiment-cg/bin/Release/experiment_ragdoll_stability.exe"; backend = "CG" },
+            @{ exe = "build/experiment-ldlt/bin/Release/experiment_ragdoll_stability.exe"; backend = "LDLT" }
+          )
+          foreach ($case in $cases) {
+            foreach ($scene in @(0, 1)) {
+              $raw = & $case.exe $scene 100 1 1 360 18
+              if ($LASTEXITCODE -ne 0) { throw "$($case.backend) scene $scene failed" }
+              $data = $raw | ConvertFrom-Json
+              if ($data.backend -ne $case.backend) { throw "Expected $($case.backend), got $($data.backend)" }
+              if ($data.solver_solved_islands -le 0) { throw "$($case.backend) solved no articulated islands in scene $scene" }
+              if ($data.solver_fallback_islands -ne 0) { throw "$($case.backend) fell back in eligible chain scene $scene" }
+              if ($data.solver_max_relative_residual -gt 2e-4) { throw "$($case.backend) residual exceeded limit in scene $scene" }
+            }
+          }
