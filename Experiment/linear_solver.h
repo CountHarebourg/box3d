@@ -62,7 +62,8 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 
 // Solve the convex quadratic program min(0.5*x^T*A*x - b^T*x), with
 // x[0:bilateralCount] unrestricted and x[bilateralCount:n] constrained >= 0.
-// A must be symmetric positive definite. Uses a primal active-set method;
+// A must be symmetric; each reduced free-variable system must be SPD. The full
+// matrix may be semidefinite when unilateral rows are exact opposites. Uses a primal active-set method;
 // each reduced free-variable system is solved by the selected SPD backend.
 b3ExperimentLinearStatus b3ExperimentSolveBoundedSPD( int n, int bilateralCount,
 	const float* matrix, const float* b, float* x, b3ExperimentLinearBackend backend,
