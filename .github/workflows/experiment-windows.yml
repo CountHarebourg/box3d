@@ -139,3 +139,23 @@ jobs:
               }
             }
           }
+
+      - name: Validate branching articulated trees
+        shell: pwsh
+        run: |
+          foreach ($backend in @("CG", "LDLT")) {
+            $exe = "build/experiment-$($backend.ToLowerInvariant())/bin/Release/experiment_ragdoll_stability.exe"
+            foreach ($scene in @(4, 5)) {
+              foreach ($ratio in @(1, 10, 100)) {
+                $raw = & $exe $scene $ratio 1 1 360 5
+                if ($LASTEXITCODE -ne 0) { throw "$backend branching scene $scene ratio $ratio failed" }
+                Write-Output "$backend branching scene $scene ratio $ratio JSON: $raw"
+                $data = $raw | ConvertFrom-Json
+                if ($data.backend -ne $backend -or $data.solver_attempted_islands -le 0 -or
+                    $data.solver_solved_islands -ne $data.solver_attempted_islands -or
+                    $data.solver_fallback_islands -ne 0 -or $data.solver_max_relative_residual -gt 2e-4) {
+                  throw "$backend branching scene $scene ratio $ratio coverage or residual failure"
+                }
+              }
+            }
+          }
