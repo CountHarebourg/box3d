@@ -213,6 +213,20 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 		rz = nextRz;
 	}
 
+	// Return diagnostics for the actual residual, not only the recursively
+	// updated CG residual, which may have accumulated round-off drift.
+	apply( x, ap, context );
+	for ( int i = 0; i < n; ++i )
+	{
+		if ( !b3ExperimentFinite( ap[i] ) )
+		{
+			b3ExperimentSetStats( stats, maxIterations, initialResidual, INFINITY );
+			free( work );
+			return b3_experimentLinearBreakdown;
+		}
+		r[i] = b[i] - ap[i];
+	}
+	residual = b3ExperimentNorm( n, r );
 	b3ExperimentSetStats( stats, maxIterations, initialResidual, residual );
 	free( work );
 	return b3_experimentLinearMaxIterations;
