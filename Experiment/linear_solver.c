@@ -228,6 +228,11 @@ b3ExperimentLinearStatus b3ExperimentSolveCG( int n, b3ExperimentLinearApplyFcn*
 	}
 	residual = b3ExperimentNorm( n, r );
 	b3ExperimentSetStats( stats, maxIterations, initialResidual, residual );
+	if ( residual <= target )
+	{
+		free( work );
+		return b3_experimentLinearConverged;
+	}
 	free( work );
 	return b3_experimentLinearMaxIterations;
 }
