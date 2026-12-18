@@ -591,7 +591,25 @@ static bool b3ExperimentCommitTreeSolution( int rowCount, int bodyCount, b3Exper
 		if ( !b3ExperimentIsFinite( lower[i] ) || !b3ExperimentIsFinite( upper[i] ) ||
 			 lower[i] < 0.0f || upper[i] < 0.0f ) return false;
 	}
-	for ( int sweep = 0; sweep < 8; ++sweep )
+	// Use extra limit-repair passes only when the joint graph actually branches.
+	// On chains, additional sequential projections can over-correct the native
+	// limit response and worsen the trajectory.
+	int jointDegree[b3ExperimentTreeMaxBodies] = { 0 };
+	bool hasBranchingBody = false;
+	for ( int i = 0; i < rowCount; ++i )
+	{
+		for ( int endpoint = 0; endpoint < 2; ++endpoint )
+		{
+			if ( rows[i].index[endpoint] == B3_NULL_INDEX ) continue;
+			int node = rows[i].islandIndex[endpoint];
+			if ( node >= 0 && node < bodyCount && node < b3ExperimentTreeMaxBodies )
+			{
+				if ( ++jointDegree[node] > 2 ) hasBranchingBody = true;
+			}
+		}
+	}
+	int limitRepairSweeps = hasBranchingBody ? 8 : 4;
+	for ( int sweep = 0; sweep < limitRepairSweeps; ++sweep )
 	{
 		for ( int i = 0; i < rowCount; ++i )
 		{
