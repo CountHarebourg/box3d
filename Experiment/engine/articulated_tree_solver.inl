@@ -91,8 +91,8 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 
 	// Contact impulses are not part of this matrix. Never apply this partial
 	// joint solve to a contact-bearing island.
-	if ( island->contacts.count != 0 || bodyCount < 3 ||
-		 bodyCount > b3ExperimentTreeMaxJoints + 1 || island->joints.count < 2 ||
+	if ( island->contacts.count != 0 || bodyCount < 2 ||
+		 bodyCount > b3ExperimentTreeMaxJoints + 1 || island->joints.count < 1 ||
 		 island->joints.count > b3ExperimentTreeMaxJoints )
 	{
 		return false;
@@ -216,7 +216,7 @@ static bool b3ExperimentGatherTree( b3StepContext* context, const b3Island* isla
 
 	// A connected acyclic tree has exactly V-1 edges after accounting for
 	// the optional fixed root. This excludes disconnected forests and loops.
-	if ( count < 2 || count - fixedCount != bodyCount - 1 )
+	if ( count < 1 || count - fixedCount != bodyCount - 1 )
 	{
 		return false;
 	}
