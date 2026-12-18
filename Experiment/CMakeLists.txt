@@ -26,7 +26,7 @@ endif()
 # Compile a private copy of the engine with only its solver translation unit
 # replaced by the Experiment copy. Production src/ files remain untouched.
 file(GLOB BOX3D_EXPERIMENT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
-list(FILTER BOX3D_EXPERIMENT_SOURCES EXCLUDE REGEX "src/solver\\.c$")
+list(FILTER BOX3D_EXPERIMENT_SOURCES EXCLUDE REGEX "src/(solver|support_wide4|support_wide8)\\.c$")
 if (BOX3D_EXPERIMENTAL_SUPPORT_CHAINS)
 	# The repository adds these optional translation units only when this
 	# feature is enabled. They were excluded from the GLOB above to avoid
