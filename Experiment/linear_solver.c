@@ -546,14 +546,14 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 		return b3_experimentLinearInvalidInput;
 
 	size_t matrixCount = (size_t)n * n;
-	float* reducedMatrix = malloc( matrixCount * sizeof( float ) );
+	float* reducedMatrix = NULL;
 	float* reducedRhs = malloc( (size_t)n * sizeof( float ) );
 	float* reducedSolution = malloc( (size_t)n * sizeof( float ) );
 	float* candidate = malloc( (size_t)n * sizeof( float ) );
 	float* gradient = malloc( (size_t)n * sizeof( float ) );
 	int* freeIndices = malloc( (size_t)n * sizeof( int ) );
 	unsigned char* active = calloc( (size_t)n, sizeof( unsigned char ) );
-	if ( reducedMatrix == NULL || reducedRhs == NULL || reducedSolution == NULL ||
+	if ( reducedRhs == NULL || reducedSolution == NULL ||
 		 candidate == NULL || gradient == NULL || freeIndices == NULL || active == NULL )
 	{
 		free( reducedMatrix ); free( reducedRhs ); free( reducedSolution );
@@ -625,6 +625,15 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 	double rhsNorm = sqrt( rhsNormSquared );
 	double kktTolerance = 2.0e-6 * fmax( 1.0, rhsNorm );
 	int result = b3_experimentLinearMaxIterations;
+	if ( !projected )
+	{
+		reducedMatrix = malloc( matrixCount * sizeof( float ) );
+		if ( reducedMatrix == NULL )
+		{
+			result = b3_experimentLinearOutOfMemory;
+			goto cleanup;
+		}
+	}
 
 	// Primal active-set method. Start with all unilateral variables fixed at
 	// zero; solve the bilateral subsystem, release violated bounds, and use a
@@ -719,7 +728,15 @@ b3ExperimentLinearStatus b3ExperimentSolveBoundedSPDWarm( int n, int bilateralCo
 		for ( int i = 0; i < n; ++i )
 		{
 			double value = -b[i];
-			for ( int j = 0; j < n; ++j ) value += (double)matrix[(size_t)i * n + j] * x[j];
+			if ( projected )
+			{
+				for ( int k = offsets[i]; k < offsets[i + 1]; ++k )
+					value += (double)values[k] * x[columns[k]];
+			}
+			else
+			{
+				for ( int j = 0; j < n; ++j ) value += (double)matrix[(size_t)i * n + j] * x[j];
+			}
 			if ( !b3ExperimentFinite( value ) || fabs( value ) > FLT_MAX ) goto invalid_input;
 			gradient[i] = (float)value;
 		}
