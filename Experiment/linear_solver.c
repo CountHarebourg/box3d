@@ -255,11 +255,10 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 		return b3_experimentLinearInvalidInput;
 	}
 
-	size_t count = (size_t)n * (size_t)n;
-	double* factor = malloc( count * sizeof( double ) );
+	double* factor = NULL;
 	double* diagonal = malloc( (size_t)n * sizeof( double ) );
 	double* rhs = malloc( (size_t)n * 2 * sizeof( double ) );
-	if ( factor == NULL || diagonal == NULL || rhs == NULL )
+	if ( diagonal == NULL || rhs == NULL )
 	{
 		free( factor );
 		free( diagonal );
@@ -287,22 +286,36 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 				free( factor ); free( diagonal ); free( rhs );
 				return b3_experimentLinearInvalidInput;
 			}
-			factor[(size_t)i * n + j] = aij;
 			if ( aij != 0.0 && i - j > bandwidth ) bandwidth = i - j;
 			scale = fmax( scale, fabs( aij ) );
 		}
 	}
 
+	// Store only the lower band, with the diagonal at the last column.
+	size_t stride = (size_t)bandwidth + 1;
+	factor = malloc( (size_t)n * stride * sizeof( double ) );
+	if ( factor == NULL )
+	{
+		free( diagonal ); free( rhs );
+		return b3_experimentLinearOutOfMemory;
+	}
+	for ( int i = 0; i < n; ++i )
+	{
+		int first = i > bandwidth ? i - bandwidth : 0;
+		for ( int j = first; j <= i; ++j )
+			factor[(size_t)i * stride + bandwidth - ( i - j )] = matrix[(size_t)i * n + j];
+	}
+
 	double pivotFloor = pivotTolerance * fmax( scale, DBL_MIN );
 	for ( int k = 0; k < n; ++k )
 	{
-		double* rowK = factor + (size_t)k * n;
-		double d = rowK[k];
+		double* rowK = factor + (size_t)k * stride;
+		double d = rowK[bandwidth];
 		int first = k > bandwidth ? k - bandwidth : 0;
 		int last = bandwidth < n - 1 - k ? k + bandwidth + 1 : n;
 		for ( int j = first; j < k; ++j )
 		{
-			double lkj = rowK[j];
+			double lkj = rowK[bandwidth - ( k - j )];
 			d -= lkj * lkj * diagonal[j];
 		}
 
@@ -316,17 +329,17 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 		// Cache D[j]*L[k,j] once per pivot in contiguous scratch storage.
 		double* weighted = rhs + n;
 		for ( int j = first; j < k; ++j )
-			weighted[j] = rowK[j] * diagonal[j];
+			weighted[j] = rowK[bandwidth - ( k - j )] * diagonal[j];
 
 		for ( int i = k + 1; i < last; ++i )
 		{
-			double* rowI = factor + (size_t)i * n;
-			double value = rowI[k];
+			double* rowI = factor + (size_t)i * stride;
+			double value = rowI[bandwidth - ( i - k )];
 			for ( int j = i > bandwidth ? i - bandwidth : 0; j < k; ++j )
 			{
-				value -= rowI[j] * weighted[j];
+				value -= rowI[bandwidth - ( i - j )] * weighted[j];
 			}
-			rowI[k] = value / d;
+			rowI[bandwidth - ( i - k )] = value / d;
 		}
 	}
 
@@ -336,7 +349,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 		double value = rhs[i];
 		for ( int j = i > bandwidth ? i - bandwidth : 0; j < i; ++j )
 		{
-			value -= factor[(size_t)i * n + j] * rhs[j];
+			value -= factor[(size_t)i * stride + bandwidth - ( i - j )] * rhs[j];
 		}
 		rhs[i] = value;
 	}
@@ -351,7 +364,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 		double value = rhs[i];
 		for ( int j = i + 1; j < n && j - i <= bandwidth; ++j )
 		{
-			value -= factor[(size_t)j * n + i] * rhs[j];
+			value -= factor[(size_t)j * stride + bandwidth - ( j - i )] * rhs[j];
 		}
 		rhs[i] = value;
 		if ( !b3ExperimentFinite( value ) || fabs( value ) > FLT_MAX )
