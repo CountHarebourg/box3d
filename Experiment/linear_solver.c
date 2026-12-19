@@ -268,6 +268,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	}
 
 	double scale = 0.0;
+	int bandwidth = 0;
 	for ( int i = 0; i < n; ++i )
 	{
 		if ( !b3ExperimentFinite( b[i] ) )
@@ -287,6 +288,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 				return b3_experimentLinearInvalidInput;
 			}
 			factor[(size_t)i * n + j] = aij;
+			if ( aij != 0.0 && i - j > bandwidth ) bandwidth = i - j;
 			scale = fmax( scale, fabs( aij ) );
 		}
 	}
@@ -296,7 +298,9 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	{
 		double* rowK = factor + (size_t)k * n;
 		double d = rowK[k];
-		for ( int j = 0; j < k; ++j )
+		int first = k > bandwidth ? k - bandwidth : 0;
+		int last = bandwidth < n - 1 - k ? k + bandwidth + 1 : n;
+		for ( int j = first; j < k; ++j )
 		{
 			double lkj = rowK[j];
 			d -= lkj * lkj * diagonal[j];
@@ -311,14 +315,14 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 
 		// Cache D[j]*L[k,j] once per pivot in contiguous scratch storage.
 		double* weighted = rhs + n;
-		for ( int j = 0; j < k; ++j )
+		for ( int j = first; j < k; ++j )
 			weighted[j] = rowK[j] * diagonal[j];
 
-		for ( int i = k + 1; i < n; ++i )
+		for ( int i = k + 1; i < last; ++i )
 		{
 			double* rowI = factor + (size_t)i * n;
 			double value = rowI[k];
-			for ( int j = 0; j < k; ++j )
+			for ( int j = i > bandwidth ? i - bandwidth : 0; j < k; ++j )
 			{
 				value -= rowI[j] * weighted[j];
 			}
@@ -330,7 +334,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	for ( int i = 0; i < n; ++i )
 	{
 		double value = rhs[i];
-		for ( int j = 0; j < i; ++j )
+		for ( int j = i > bandwidth ? i - bandwidth : 0; j < i; ++j )
 		{
 			value -= factor[(size_t)i * n + j] * rhs[j];
 		}
@@ -345,7 +349,7 @@ b3ExperimentLinearStatus b3ExperimentSolveLDLT( int n, const float* matrix, cons
 	for ( int i = n - 1; i >= 0; --i )
 	{
 		double value = rhs[i];
-		for ( int j = i + 1; j < n; ++j )
+		for ( int j = i + 1; j < n && j - i <= bandwidth; ++j )
 		{
 			value -= factor[(size_t)j * n + i] * rhs[j];
 		}
